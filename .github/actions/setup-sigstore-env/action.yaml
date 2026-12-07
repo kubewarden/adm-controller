@@ -6,8 +6,8 @@ branding:
 runs:
   using: "composite"
   steps:
-    - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-    - uses: sigstore/scaffolding/actions/setup@c9e7cb4a331fad6ff917e0f912a37035487f6d55 # v0.7.41
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+    - uses: sigstore/scaffolding/actions/setup@56c04bba6ea9340461c9e9106a6b9b7ce5cda324 # v0.7.42
       with:
         # Pin the release installed by the action. Without this it defaults to
         # "latest-release" (currently v0.7.37), which dropped release-rekor.yaml
