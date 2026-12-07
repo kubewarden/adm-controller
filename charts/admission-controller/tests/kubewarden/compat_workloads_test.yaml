@@ -437,9 +437,9 @@ tests:
   - it: "logLevel wins over controller.logLevel, preDeleteJob.logLevel and global.logLevel"
     set:
       logLevel: debug
-      global.logLevel: warn
+      global.logLevel: info
       controller.logLevel: error
-      preDeleteJob.logLevel: warn
+      preDeleteJob.logLevel: error
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args

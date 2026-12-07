@@ -300,7 +300,13 @@
                     "type": "object"
                 },
                 "logLevel": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "debug",
+                        "info",
+                        "error",
+                        ""
+                    ]
                 },
                 "nodeSelector": {
                     "type": "object"

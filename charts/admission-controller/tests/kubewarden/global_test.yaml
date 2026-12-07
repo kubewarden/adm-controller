@@ -104,6 +104,16 @@ tests:
           pattern: '  env:\n    - name: "KUBEWARDEN_LOG_LEVEL"\n      value: "debug"\n'
         template: "templates/defaults/defaults-configmap.yaml"
 
+  # TODO: remove this case when the controller and the audit scanner accept warn.
+  - it: "should reject global.logLevel warn"
+    set:
+      global:
+        logLevel: warn
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/global/logLevel': value must be one of 'debug', 'info', 'error', ''"
+        template: "templates/controller/deployment.yaml"
+
   - it: "should render global.priorityClassName on every workload"
     set:
       global:

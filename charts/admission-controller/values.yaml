@@ -28,8 +28,11 @@ global:
   # Pull policy for the chart images: Always, IfNotPresent, or Never.
   # The image.pullPolicy of a workload block replaces it.
   imagePullPolicy: IfNotPresent
-  # Log level for the chart workloads: debug, info, warn, or error.
-  logLevel: info
+  # Log level for the chart workloads: debug, info, or error.
+  # TODO: accept warn when the controller and the audit scanner accept it.
+  # The controller flag parser (controller-runtime) rejects warn, and the
+  # audit scanner accepts warning, not warn.
+  logLevel: info # @schema enum:[debug, info, error, ""]
   # Labels for the workload objects (Deployment, CronJob, Jobs, and the
   # default PolicyServer).
   # The policy-reporter subchart also adds these labels to its resources.
