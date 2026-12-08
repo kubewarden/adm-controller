@@ -13,7 +13,8 @@ namespaceOverride: ""
 # global holds the settings for all workloads.
 # A parent chart can also set these keys.
 # The workloads are: controller, auditScanner, policyServer (the default
-# PolicyServer), preDeleteJob and postInstallJob (the Helm hook Jobs).
+# PolicyServer), preDeleteJob (the pre-delete and pre-upgrade hook Jobs), and
+# postInstallJob (the post-install hook Job).
 global:
   # Registry for all chart images and for the recommended policies.
   # If you set it, it replaces the image.registry of every workload block.
