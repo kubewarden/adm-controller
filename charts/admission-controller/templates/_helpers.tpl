@@ -337,7 +337,7 @@ namespaceSelector:
 admission-controller.legacyTelemetry renders "true" when the deprecated
 telemetry path is active: telemetry.metrics or telemetry.tracing is true.
 Then the chart renders the telemetry as in the earlier chart versions, and
-it ignores the otel blocks.
+it ignores otel.
 */}}
 {{- define "admission-controller.legacyTelemetry" -}}
 {{- $telemetry := .Values.telemetry | default dict -}}
