@@ -104,11 +104,21 @@ tests:
           pattern: '  env:\n    - name: "KUBEWARDEN_LOG_LEVEL"\n      value: "debug"\n'
         template: "templates/defaults/defaults-configmap.yaml"
 
-  # TODO: remove this case when the controller and the audit scanner accept warn.
-  - it: "should reject global.logLevel warn"
+  # TODO: remove these cases when the controller and the audit scanner accept warn.
+  # The schema rejects the value before Helm renders the templates.
+  - it: "should reject a global.logLevel that a binary does not accept"
     set:
       global:
         logLevel: warn
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/global/logLevel': value must be one of 'debug', 'info', 'error', ''"
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject a global.logLevel with upper case letters"
+    set:
+      global:
+        logLevel: DEBUG
     asserts:
       - failedTemplate:
           errorPattern: "at '/global/logLevel': value must be one of 'debug', 'info', 'error', ''"

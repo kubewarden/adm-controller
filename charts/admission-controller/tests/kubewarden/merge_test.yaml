@@ -17,7 +17,7 @@ tests:
         logLevel: error
         priorityClassName: global-priority
       common:
-        logLevel: warn
+        logLevel: info
         priorityClassName: common-priority
       controller:
         logLevel: debug
@@ -55,18 +55,18 @@ tests:
         logLevel: error
         priorityClassName: global-priority
       common:
-        logLevel: warn
+        logLevel: info
       controller:
         logLevel: ""
         priorityClassName: ""
       preDeleteJob:
         logLevel: ""
     asserts:
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=info"}
         template: "templates/controller/deployment.yaml"
       - equal: {path: "spec.template.spec.priorityClassName", value: global-priority}
         template: "templates/controller/deployment.yaml"
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=info"}
         template: "templates/controller/pre-delete-hook.yaml"
 
   - it: "should skip an empty workload list and use the common or global list"
@@ -101,20 +101,20 @@ tests:
         logLevel: error
         imagePullPolicy: Always
       common:
-        logLevel: warn
+        logLevel: info
         imagePullPolicy: Never
     asserts:
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=info"}
         template: "templates/controller/deployment.yaml"
       - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Never}
         template: "templates/controller/deployment.yaml"
-      - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].command[4]", value: warn}
+      - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].command[4]", value: info}
         template: "templates/controller/audit-scanner.yaml"
       - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].imagePullPolicy", value: Never}
         template: "templates/controller/audit-scanner.yaml"
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=info"}
         template: "templates/controller/pre-delete-hook.yaml"
-      - matchRegex: {path: 'data["policyserver-default.yaml"]', pattern: '- name: "KUBEWARDEN_LOG_LEVEL"\n      value: "warn"'}
+      - matchRegex: {path: 'data["policyserver-default.yaml"]', pattern: '- name: "KUBEWARDEN_LOG_LEVEL"\n      value: "info"'}
         template: "templates/defaults/defaults-configmap.yaml"
 
   - it: "should fall back to global when the workload value is empty"
