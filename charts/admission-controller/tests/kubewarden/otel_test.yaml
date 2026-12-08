@@ -206,24 +206,28 @@ tests:
     asserts:
       - contains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://common:4317"}}
 
-  - it: "should prefer the top-level otel over controller.otel, common.otel, and global.otel"
+  - it: "should ignore a top-level otel key"
     templates:
       - "templates/controller/deployment.yaml"
     set:
       otel:
         endpoint: "http://chart:4317"
-      controller:
-        otel:
-          endpoint: "http://controller:4317"
-      common:
-        otel:
-          endpoint: "http://common:4317"
+    asserts:
+      - isNullOrEmpty: {path: "spec.template.spec.containers[0].env"}
+      - notContains: {path: "spec.template.spec.containers[0].args", content: "--enable-metrics"}
+
+  - it: "should render global.otel and ignore a top-level otel key"
+    templates:
+      - "templates/controller/deployment.yaml"
+    set:
+      otel:
+        endpoint: "http://chart:4317"
       global:
         otel:
           endpoint: "http://global:4317"
     asserts:
-      - contains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://chart:4317"}}
-      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://controller:4317"}}
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://global:4317"}}
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://chart:4317"}}
 
   - it: "should resolve each otel field on its own"
     templates:
@@ -239,14 +243,12 @@ tests:
       controller:
         otel:
           caSecretName: "controller-ca"
-      otel:
-        clientCertificateSecretName: "chart-client"
     asserts:
       - contains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://global:4317"}}
       - contains: {path: "spec.template.spec.volumes", content: {name: otel-ca, secret: {secretName: controller-ca}}}
-      - contains: {path: "spec.template.spec.volumes", content: {name: otel-client-tls, secret: {secretName: chart-client}}}
+      - contains: {path: "spec.template.spec.volumes", content: {name: otel-client-tls, secret: {secretName: common-client}}}
       - contains: {path: "spec.template.spec.containers[0].args", content: "--opentelemetry-certificate-secret=controller-ca"}
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--opentelemetry-client-certificate-secret=chart-client"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--opentelemetry-client-certificate-secret=common-client"}
 
   # The deprecated telemetry keys win over otel when telemetry.metrics or
   # telemetry.tracing is true.
@@ -258,10 +260,20 @@ tests:
         otel:
           endpoint: "http://global:4317"
           caSecretName: "global-ca"
+      common:
+        otel:
+          endpoint: "http://common:4317"
+      controller:
+        otel:
+          endpoint: "http://controller:4317"
     asserts:
       - contains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "https://localhost:4317"}}
         template: "templates/controller/deployment.yaml"
       - notContains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://global:4317"}}
+        template: "templates/controller/deployment.yaml"
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://common:4317"}}
+        template: "templates/controller/deployment.yaml"
+      - notContains: {path: "spec.template.spec.containers[0].env", content: {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://controller:4317"}}
         template: "templates/controller/deployment.yaml"
       - notContains: {path: "spec.template.spec.volumes", content: {name: otel-ca, secret: {secretName: global-ca}}}
         template: "templates/controller/deployment.yaml"
