@@ -156,6 +156,9 @@ otel:
 # A value in a workload block replaces the value in global.
 # Exception: global.imageRegistry wins over the image.registry of a workload block.
 # policyServer.image has no pullPolicy, because the PolicyServer CRD has no pull policy field.
+# Exception: preDeleteJob has no image. The pre-delete and pre-upgrade Jobs run
+# the controller binary, so they use controller.image. Thus the hooks always
+# run the same version as the controller.
 # The otel key has an effect in the controller block only.
 controller:
   # The init container of the controller pod, and the pre-delete and
