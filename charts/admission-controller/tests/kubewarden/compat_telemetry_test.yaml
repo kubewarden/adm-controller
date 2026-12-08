@@ -1,6 +1,6 @@
 # Compatibility of the deprecated telemetry.* and ports.metrics keys with otel.
 # The deprecated path is active when telemetry.metrics or telemetry.tracing is
-# true. Then the chart renders as on main and ignores otel.
+# true. Then the chart renders as until v1.39.0 and ignores otel.
 suite: compat - deprecated telemetry keys
 templates:
   - controller/deployment.yaml
@@ -11,7 +11,7 @@ release:
   name: t
   namespace: kw
 tests:
-  - it: "telemetry.metrics sidecar alone renders as on main"
+  - it: "telemetry.metrics sidecar alone renders as until v1.39.0"
     set:
       telemetry.metrics: true
       ports.metrics: 9999
@@ -64,7 +64,7 @@ tests:
         template: controller/service.yaml
         documentIndex: 0
 
-  - it: "telemetry.tracing sidecar alone renders as on main"
+  - it: "telemetry.tracing sidecar alone renders as until v1.39.0"
     set:
       telemetry.tracing: true
     asserts:
@@ -94,7 +94,7 @@ tests:
           count: 1
         template: controller/service.yaml
 
-  - it: "telemetry custom mode alone renders as on main"
+  - it: "telemetry custom mode alone renders as until v1.39.0"
     set:
       telemetry.metrics: true
       telemetry.tracing: true

@@ -11,21 +11,21 @@ release:
   name: t
   namespace: kw
 tests:
-  - it: "default values install the OpenReports CRDs, as on main"
+  - it: "default values install the OpenReports CRDs, as until v1.39.0"
     asserts:
       - hasDocuments:
           count: 1
       - isKind:
           of: CustomResourceDefinition
 
-  - it: "installOpenReportsCRDs false alone: not installed, as on main"
+  - it: "installOpenReportsCRDs false alone: not installed, as until v1.39.0"
     set:
       installOpenReportsCRDs: false
     asserts:
       - hasDocuments:
           count: 0
 
-  - it: "installOpenReportsCRDs true alone: installed, as on main"
+  - it: "installOpenReportsCRDs true alone: installed, as until v1.39.0"
     set:
       installOpenReportsCRDs: true
     asserts:
