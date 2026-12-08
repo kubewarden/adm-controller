@@ -236,15 +236,6 @@ questions:
     description: |
       Number of replicas of the PolicyServer Deployment
     group: "Default PolicyServer HA"
-  - variable: "global.priorityClassName"
-    type: string
-    default: ""
-    required: false
-    label: Name of priorityClass associated to the PolicyServer Pods
-    description: |
-      Name of the priorityClass to apply to all Kubewarden pods: the controller,
-      the audit scanner, the default PolicyServer, and the hook Jobs.
-    group: "Default PolicyServer HA"
   # Recommended policies questions:
   - variable: "recommendedPolicies.enabled"
     type: boolean
