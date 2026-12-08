@@ -674,13 +674,40 @@ It keeps an item of any other type, and Kubernetes rejects it.
 {{- end -}}
 {{- end -}}
 
+{{/*
+admission-controller.logLevel renders the log level of the workload, and it
+fails the render when the level is not debug, info, or error. The error
+names the key that set the level.
+Only these levels work on every binary of the chart: the controller flag
+parser of controller-runtime rejects warn, and the audit scanner accepts
+warning, not warn. A wrong level makes the init container, the hook Jobs, or
+the audit scanner exit, and this blocks the install or the upgrade.
+Keep the list in sync with the enum of global.logLevel in values.yaml. The
+schema checks global.logLevel only, because the other logLevel keys are not
+in values.yaml.
+TODO: accept warn when all the binaries accept it, see
+https://github.com/kubewarden/rfc/issues/58.
+*/}}
 {{- define "admission-controller.logLevel" -}}
+{{- $level := "" -}}
+{{- $key := "" -}}
 {{- $old := include "admission-controller._alias" (dict "ctx" . "key" "logLevel") | fromYaml -}}
 {{- if hasKey $old "value" -}}
-{{- $old.value -}}
+{{- $level = toString $old.value -}}
+{{- $key = "logLevel" -}}
 {{- else -}}
-{{- include "admission-controller._scalar" (dict "ctx" . "key" "logLevel") -}}
+{{- $l := include "admission-controller._levels" (dict "ctx" . "key" "logLevel") | fromYamlArray -}}
+{{- range $i, $block := list "global" "common" .workload -}}
+{{- with index $l $i -}}
+{{- $level = toString . -}}
+{{- $key = printf "%s.logLevel" $block -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and $level (not (has $level (list "debug" "info" "error"))) -}}
+{{- fail (printf "%s: the log level %q is not supported. Use debug, info, or error." $key $level) -}}
+{{- end -}}
+{{- $level -}}
 {{- end -}}
 
 {{/*
