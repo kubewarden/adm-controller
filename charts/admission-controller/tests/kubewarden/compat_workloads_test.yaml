@@ -1,5 +1,5 @@
 # Compatibility of the deprecated top-level keys with the workload blocks.
-# For each deprecated key: the key alone renders as in the main branch,
+# For each deprecated key: the key alone renders as until v1.39.0,
 # the deprecated key wins over the new key, and the new key alone works.
 suite: compat - deprecated workload keys
 templates:
@@ -12,7 +12,7 @@ release:
   namespace: kw
 tests:
   # imagePullSecrets
-  - it: "imagePullSecrets alone renders on every workload and in --image-pull-secrets as on main"
+  - it: "imagePullSecrets alone renders on every workload and in --image-pull-secrets as until v1.39.0"
     set:
       telemetry.metrics: true
       imagePullSecrets:
@@ -99,7 +99,7 @@ tests:
         template: controller/audit-scanner.yaml
 
   # containerSecurityContext and podSecurityContext
-  - it: "containerSecurityContext and podSecurityContext alone render on controller and audit scanner as on main"
+  - it: "containerSecurityContext and podSecurityContext alone render on controller and audit scanner as until v1.39.0"
     set:
       containerSecurityContext:
         readOnlyRootFilesystem: false
@@ -215,7 +215,7 @@ tests:
         template: controller/deployment.yaml
 
   # preDeleteHook.containerSecurityContext and preDeleteHook.podSecurityContext
-  - it: "preDeleteHook security contexts alone render on both hook Jobs as on main"
+  - it: "preDeleteHook security contexts alone render on both hook Jobs as until v1.39.0"
     set:
       telemetry.metrics: true
       preDeleteHook:
@@ -340,7 +340,7 @@ tests:
         template: controller/post-install-hook.yaml
 
   # affinity
-  - it: "affinity alone renders on the controller as on main"
+  - it: "affinity alone renders on the controller as until v1.39.0"
     set:
       affinity:
         nodeAffinity:
@@ -421,7 +421,7 @@ tests:
         template: controller/deployment.yaml
 
   # logLevel
-  - it: "logLevel alone renders on the controller and the pre-delete Job as on main"
+  - it: "logLevel alone renders on the controller and the pre-delete Job as until v1.39.0"
     set:
       logLevel: debug
     asserts:
@@ -469,7 +469,7 @@ tests:
         template: controller/pre-delete-hook.yaml
 
   # image.repository and image.tag
-  - it: "image.repository and image.tag alone render on the controller and the pre-delete Job as on main"
+  - it: "image.repository and image.tag alone render on the controller and the pre-delete Job as until v1.39.0"
     set:
       image.repository: my/ctrl
       image.tag: v9
@@ -528,7 +528,7 @@ tests:
         template: controller/pre-delete-hook.yaml
 
   # image.pullPolicy
-  - it: "image.pullPolicy alone renders on the controller and the pre-delete Job as on main"
+  - it: "image.pullPolicy alone renders on the controller and the pre-delete Job as until v1.39.0"
     set:
       image.pullPolicy: Always
     asserts:
@@ -557,7 +557,7 @@ tests:
         template: controller/pre-delete-hook.yaml
 
   # preDeleteJob.image.repository and preDeleteJob.image.tag
-  - it: "preDeleteJob.image.repository and preDeleteJob.image.tag alone render on the post-install Job as on main"
+  - it: "preDeleteJob.image.repository and preDeleteJob.image.tag alone render on the post-install Job as until v1.39.0"
     set:
       telemetry.metrics: true
       preDeleteJob.image.repository: my/kubectl
@@ -593,7 +593,7 @@ tests:
         template: controller/post-install-hook.yaml
 
   # podAnnotations
-  - it: "podAnnotations alone renders on the controller pods as on main"
+  - it: "podAnnotations alone renders on the controller pods as until v1.39.0"
     set:
       podAnnotations:
         foo: bar
@@ -633,7 +633,7 @@ tests:
         template: controller/deployment.yaml
 
   # nodeSelector
-  - it: "nodeSelector alone renders on the controller and the audit scanner as on main"
+  - it: "nodeSelector alone renders on the controller and the audit scanner as until v1.39.0"
     set:
       nodeSelector:
         disk: ssd
@@ -682,7 +682,7 @@ tests:
         template: controller/audit-scanner.yaml
 
   # additionalEnvironmentVariables
-  - it: "additionalEnvironmentVariables alone renders in the controller env as on main"
+  - it: "additionalEnvironmentVariables alone renders in the controller env as until v1.39.0"
     set:
       additionalEnvironmentVariables:
         - name: FOO
@@ -732,7 +732,7 @@ tests:
         template: controller/deployment.yaml
 
   # resources.<workload>
-  - it: "resources.<workload> alone renders on each workload as on main"
+  - it: "resources.<workload> alone renders on each workload as until v1.39.0"
     set:
       telemetry.metrics: true
       resources:
@@ -824,7 +824,7 @@ tests:
           value: {cpu: 400m, memory: 1Gi}
         template: controller/post-install-hook.yaml
 
-  - it: "a null leaf in resources.<workload> removes the leaf as on main"
+  - it: "a null leaf in resources.<workload> removes the leaf as until v1.39.0"
     set:
       resources:
         controller:
@@ -872,7 +872,7 @@ tests:
         template: controller/audit-scanner.yaml
 
   # replicas
-  - it: "replicas alone renders as on main"
+  - it: "replicas alone renders as until v1.39.0"
     set:
       replicas: 3
     asserts:
@@ -881,7 +881,7 @@ tests:
           value: 3
         template: controller/deployment.yaml
 
-  - it: "replicas 0 alone renders 0 as on main"
+  - it: "replicas 0 alone renders 0 as until v1.39.0"
     set:
       replicas: 0
     asserts:
@@ -920,7 +920,7 @@ tests:
         template: controller/deployment.yaml
 
   # auditScanner.enable
-  - it: "auditScanner.enable false alone disables the audit scanner as on main"
+  - it: "auditScanner.enable false alone disables the audit scanner as until v1.39.0"
     set:
       auditScanner.enable: false
     asserts:
@@ -928,7 +928,7 @@ tests:
           count: 0
         template: controller/audit-scanner.yaml
 
-  - it: "auditScanner.enable true alone renders the audit scanner as on main"
+  - it: "auditScanner.enable true alone renders the audit scanner as until v1.39.0"
     set:
       auditScanner.enable: true
     asserts:
@@ -972,7 +972,7 @@ tests:
         template: controller/audit-scanner.yaml
 
   # global.skipNamespaces (audit scanner part, the policies part is in compat_extra_test.yaml)
-  - it: "global.skipNamespaces alone renders in the audit scanner -i args as on main"
+  - it: "global.skipNamespaces alone renders in the audit scanner -i args as until v1.39.0"
     set:
       global.skipNamespaces: [ns-a, ns-b]
     asserts:
@@ -1003,7 +1003,7 @@ tests:
           content: ns-new
         template: controller/audit-scanner.yaml
 
-  - it: "global.skipNamespaces as an empty list skips no namespace in the audit scanner, as on main"
+  - it: "global.skipNamespaces as an empty list skips no namespace in the audit scanner, as until v1.39.0"
     set:
       global.skipNamespaces: []
       skipNamespaces: [ns-new]
@@ -1015,7 +1015,7 @@ tests:
 
   - it: "global.skipNamespaces set to null falls back to skipNamespaces in the audit scanner"
     values:
-      - values/main-values.yaml
+      - values/v1.39.0-values.yaml
     set:
       global.skipNamespaces: null
       skipNamespaces: [ns-new]

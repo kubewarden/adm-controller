@@ -11,7 +11,7 @@ release:
   name: t
   namespace: kw
 tests:
-  - it: "default values do not install the policy report CRDs, as on main"
+  - it: "default values do not install the policy report CRDs, as until v1.39.0"
     asserts:
       - hasDocuments:
           count: 0
@@ -78,7 +78,7 @@ tests:
       - hasDocuments:
           count: 1
 
-  - it: "old true alone: installed, as on main"
+  - it: "old true alone: installed, as until v1.39.0"
     set:
       installPolicyReportCRDs: true
     asserts:

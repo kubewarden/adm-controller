@@ -8,7 +8,7 @@ release:
   namespace: kw
 tests:
   # policyServer.replicaCount
-  - it: "policyServer.replicaCount alone renders as on main"
+  - it: "policyServer.replicaCount alone renders as until v1.39.0"
     set:
       policyServer.replicaCount: 3
     asserts:
@@ -44,7 +44,7 @@ tests:
           path: data["policyserver-default.yaml"]
           pattern: '(?m)^  replicas: 0$'
 
-  - it: "policyServer.replicaCount 0 still renders 1, as on main, and wins over policyServer.replicas"
+  - it: "policyServer.replicaCount 0 still renders 1, as until v1.39.0, and wins over policyServer.replicas"
     set:
       policyServer.replicaCount: 0
       policyServer.replicas: 5
@@ -54,7 +54,7 @@ tests:
           pattern: '(?m)^  replicas: 1$'
 
   # policyServer.env
-  - it: "policyServer.env alone renders its entries as on main, after the log level entry"
+  - it: "policyServer.env alone renders its entries as until v1.39.0, after the log level entry"
     set:
       policyServer.env:
         - name: A
@@ -64,7 +64,7 @@ tests:
           path: data["policyserver-default.yaml"]
           pattern: '(?m)^  env:\n    - name: "KUBEWARDEN_LOG_LEVEL"\n      value: "info"\n    - name: "A"\n      value: "b"$'
 
-  - it: "policyServer.env with KUBEWARDEN_LOG_LEVEL renders that entry once, as on main"
+  - it: "policyServer.env with KUBEWARDEN_LOG_LEVEL renders that entry once, as until v1.39.0"
     set:
       policyServer.env:
         - name: KUBEWARDEN_LOG_LEVEL
@@ -101,7 +101,7 @@ tests:
           pattern: '(?m)^  env:\n    - name: "KUBEWARDEN_LOG_LEVEL"\n      value: "info"\n    - name: "N"\n      value: "1"$'
 
   # policyServer.minAvailable and policyServer.maxUnavailable
-  - it: "policyServer.minAvailable alone renders as on main"
+  - it: "policyServer.minAvailable alone renders as until v1.39.0"
     set:
       policyServer.minAvailable: 2
     asserts:
@@ -112,7 +112,7 @@ tests:
           path: data["policyserver-default.yaml"]
           pattern: 'maxUnavailable'
 
-  - it: "policyServer.maxUnavailable alone renders as on main"
+  - it: "policyServer.maxUnavailable alone renders as until v1.39.0"
     set:
       policyServer.maxUnavailable: 1
     asserts:
@@ -162,7 +162,7 @@ tests:
           pattern: 'maxUnavailable'
 
   # policyServer.annotations
-  - it: "policyServer.annotations alone renders in spec.annotations as on main, and in metadata.annotations"
+  - it: "policyServer.annotations alone renders in spec.annotations as until v1.39.0, and in metadata.annotations"
     set:
       policyServer.annotations:
         foo: bar
@@ -205,7 +205,7 @@ tests:
           pattern: '(?m)^    foo: new$'
 
   # policyServer.limits and policyServer.requests
-  - it: "policyServer.limits and policyServer.requests alone render as on main"
+  - it: "policyServer.limits and policyServer.requests alone render as until v1.39.0"
     set:
       policyServer.limits:
         cpu: 1
@@ -271,7 +271,7 @@ tests:
           pattern: '(?m)^  requests: ?\n    memory: 2Gi$'
 
   # policyServer.securityContexts
-  - it: "policyServer.securityContexts alone renders as on main"
+  - it: "policyServer.securityContexts alone renders as until v1.39.0"
     set:
       policyServer.securityContexts:
         pod:

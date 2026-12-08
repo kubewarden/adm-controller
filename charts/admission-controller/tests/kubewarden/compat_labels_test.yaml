@@ -2,7 +2,7 @@
 # controller component.
 # Only the workload templates are selected: additionalLabels with a fixed
 # label key renders duplicate keys in the labels of the resources that use
-# admission-controller.labels, for example the Services (also on main).
+# admission-controller.labels, for example the Services (also in v1.39.0).
 suite: compat - hostile labels
 templates:
   - controller/deployment.yaml
