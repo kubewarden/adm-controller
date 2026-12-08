@@ -7,6 +7,7 @@
 //   - every question type is a valid Rancher questions type
 //   - every variable referenced in a show_if expression exists in
 //     values.yaml or is defined as another question's variable
+//   - no two questions set the same variable
 package main
 
 import (
@@ -173,7 +174,12 @@ func run() error {
 	all, knownVariables := flatten(doc.Questions)
 
 	var errs []string
+	seen := map[string]bool{}
 	for _, q := range all {
+		if seen[q.Variable] {
+			errs = append(errs, fmt.Sprintf("%s: more than one question sets this variable", q.Variable))
+		}
+		seen[q.Variable] = true
 		errs = append(errs, checkQuestion(q, values, knownVariables)...)
 	}
 
