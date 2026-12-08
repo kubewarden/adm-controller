@@ -411,6 +411,46 @@ tests:
       - notExists: {path: "metadata.labels.only"}
         template: "templates/controller/post-install-hook.yaml"
 
+  # TODO: remove the logLevel cases below when the controller and the audit
+  # scanner accept warn.
+  - it: "should reject a controller.logLevel that a binary does not accept"
+    set:
+      controller:
+        logLevel: warn
+    asserts:
+      - failedTemplate:
+          errorPattern: 'controller\.logLevel: the log level "warn" is not supported'
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject an auditScanner.logLevel that a binary does not accept"
+    set:
+      auditScanner:
+        logLevel: warning
+    asserts:
+      - failedTemplate:
+          errorPattern: 'auditScanner\.logLevel: the log level "warning" is not supported'
+        template: "templates/controller/audit-scanner.yaml"
+
+  # preDeleteJob reaches the pre-delete and the pre-upgrade Jobs. Helm stops
+  # at the first template that fails, which is the pre-upgrade Job.
+  - it: "should reject a preDeleteJob.logLevel that a binary does not accept"
+    set:
+      preDeleteJob:
+        logLevel: warn
+    asserts:
+      - failedTemplate:
+          errorPattern: 'preDeleteJob\.logLevel: the log level "warn" is not supported'
+        template: "templates/controller/pre-upgrade-hook.yaml"
+
+  - it: "should reject a policyServer.logLevel that a binary does not accept"
+    set:
+      policyServer:
+        logLevel: trace
+    asserts:
+      - failedTemplate:
+          errorPattern: 'policyServer\.logLevel: the log level "trace" is not supported'
+        template: "templates/defaults/defaults-configmap.yaml"
+
   - it: "should render the resources and security contexts of each workload block on its own workload"
     set:
       controller:

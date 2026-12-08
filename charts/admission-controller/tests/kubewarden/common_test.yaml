@@ -36,25 +36,43 @@ tests:
   - it: "should render common.logLevel on every workload"
     set:
       common:
-        logLevel: warn
+        logLevel: debug
     asserts:
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=debug"}
         template: "templates/controller/deployment.yaml"
-      - contains: {path: "spec.template.spec.initContainers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.initContainers[0].args", content: "--zap-log-level=debug"}
         template: "templates/controller/deployment.yaml"
       - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].command[3]", value: "--loglevel"}
         template: "templates/controller/audit-scanner.yaml"
-      - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].command[4]", value: warn}
+      - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].command[4]", value: debug}
         template: "templates/controller/audit-scanner.yaml"
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=debug"}
         template: "templates/controller/pre-delete-hook.yaml"
-      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=warn"}
+      - contains: {path: "spec.template.spec.containers[0].args", content: "--zap-log-level=debug"}
         template: "templates/controller/pre-upgrade-hook.yaml"
         documentSelector: {path: kind, value: Job}
       - matchRegex:
           path: data["policyserver-default.yaml"]
-          pattern: '  env:\n    - name: "KUBEWARDEN_LOG_LEVEL"\n      value: "warn"\n'
+          pattern: '  env:\n    - name: "KUBEWARDEN_LOG_LEVEL"\n      value: "debug"\n'
         template: "templates/defaults/defaults-configmap.yaml"
+
+  # TODO: remove this case when the controller and the audit scanner accept warn.
+  # Helm stops at the first template that fails, so the other workloads get a
+  # valid level, and only the audit scanner fails.
+  - it: "should reject a common.logLevel that a binary does not accept"
+    set:
+      common:
+        logLevel: warn
+      controller:
+        logLevel: debug
+      preDeleteJob:
+        logLevel: debug
+      policyServer:
+        logLevel: debug
+    asserts:
+      - failedTemplate:
+          errorPattern: 'common\.logLevel: the log level "warn" is not supported'
+        template: "templates/controller/audit-scanner.yaml"
 
   - it: "should render common.priorityClassName on every workload"
     set:

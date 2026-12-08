@@ -454,10 +454,21 @@ tests:
           content: --zap-log-level=debug
         template: controller/pre-delete-hook.yaml
 
+  # TODO: remove this case when the controller and the audit scanner accept warn.
+  # The key reaches the controller and the hook Jobs. Helm stops at the first
+  # template that fails, which is the pre-delete Job in this suite.
+  - it: "logLevel rejects a level that a binary does not accept"
+    set:
+      logLevel: warn
+    asserts:
+      - failedTemplate:
+          errorPattern: '^logLevel: the log level "warn" is not supported'
+        template: controller/pre-delete-hook.yaml
+
   - it: "controller.logLevel and preDeleteJob.logLevel alone"
     set:
       controller.logLevel: error
-      preDeleteJob.logLevel: warn
+      preDeleteJob.logLevel: debug
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
@@ -465,7 +476,7 @@ tests:
         template: controller/deployment.yaml
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --zap-log-level=warn
+          content: --zap-log-level=debug
         template: controller/pre-delete-hook.yaml
 
   # image.repository and image.tag
