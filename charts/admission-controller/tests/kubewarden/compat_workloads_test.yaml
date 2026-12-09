@@ -618,10 +618,14 @@ tests:
           path: spec.jobTemplate.spec.template.metadata.annotations.foo
         template: controller/audit-scanner.yaml
 
-  - it: "podAnnotations wins over controller.podAnnotations"
+  - it: "podAnnotations replaces the podAnnotations of global, common, and controller"
     set:
       podAnnotations:
         foo: old
+      global.podAnnotations:
+        g: x
+      common.podAnnotations:
+        c: x
       controller.podAnnotations:
         foo: new
         other: x
@@ -658,10 +662,14 @@ tests:
           value: {disk: ssd}
         template: controller/audit-scanner.yaml
 
-  - it: "nodeSelector wins over controller.nodeSelector and auditScanner.nodeSelector"
+  - it: "nodeSelector replaces the nodeSelector of global, common, controller, and auditScanner"
     set:
       nodeSelector:
         disk: ssd
+      global.nodeSelector:
+        region: g
+      common.nodeSelector:
+        rack: c
       controller.nodeSelector:
         zone: a
       auditScanner.nodeSelector:
