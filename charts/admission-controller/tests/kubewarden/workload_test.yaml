@@ -302,6 +302,44 @@ tests:
       - notMatchRegex: {path: 'data["policyserver-default.yaml"]', pattern: "only-pre"}
         template: "templates/defaults/defaults-configmap.yaml"
 
+  # The pre-delete and pre-upgrade Jobs take their image values from controller.
+  - it: "should reject preDeleteJob.imagePullSecrets"
+    set:
+      preDeleteJob:
+        imagePullSecrets: [x]
+    asserts:
+      - failedTemplate:
+          errorPattern: '^preDeleteJob\.imagePullSecrets is not supported\. Use controller\.imagePullSecrets'
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject preDeleteJob.image.pullPolicy"
+    set:
+      preDeleteJob:
+        image:
+          pullPolicy: Never
+    asserts:
+      - failedTemplate:
+          errorPattern: '^preDeleteJob\.image\.pullPolicy is not supported\. Use controller\.image\.pullPolicy'
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject preDeleteJob.image.registry"
+    set:
+      preDeleteJob:
+        image:
+          registry: r.io
+    asserts:
+      - failedTemplate:
+          errorPattern: '^preDeleteJob\.image\.registry is not supported\. Use controller\.image\.registry'
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should accept an empty preDeleteJob.imagePullSecrets"
+    set:
+      preDeleteJob:
+        imagePullSecrets: []
+    asserts:
+      - notFailedTemplate: {}
+        template: "templates/controller/deployment.yaml"
+
   - it: "should render the postInstallJob block on the post-install Job only"
     set:
       postInstallJob:

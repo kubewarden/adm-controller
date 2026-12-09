@@ -576,6 +576,12 @@ tests:
           path: spec.template.spec.containers[0].image
           value: ghcr.io/my/kubectl:v9
         template: controller/post-install-hook.yaml
+      # The deprecated key is the post-install Job image. The pre-delete Job
+      # keeps the controller image.
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/kubewarden/adm-controller/controller:v1.39.0
+        template: controller/pre-delete-hook.yaml
 
   - it: "preDeleteJob.image.repository wins over postInstallJob.image.repository, postInstallJob.image.tag fills the tag"
     set:

@@ -358,6 +358,30 @@ cause port conflicts in host-network mode.
 {{- end -}}
 
 {{/*
+admission-controller.checkUnsupportedKeys fails the render when a value sets a
+key that the chart does not read. The message names the key to use instead.
+The pre-delete and pre-upgrade Jobs run the controller image, so their image
+values come from controller, and preDeleteJob has none.
+An empty value counts as unset.
+*/}}
+{{- define "admission-controller.checkUnsupportedKeys" -}}
+{{- $unsupported := dict "preDeleteJob.imagePullSecrets" "controller.imagePullSecrets" "preDeleteJob.image.pullPolicy" "controller.image.pullPolicy" "preDeleteJob.image.registry" "controller.image.registry" -}}
+{{- range $path, $replacement := $unsupported -}}
+{{- $value := $.Values -}}
+{{- range $part := splitList "." $path -}}
+{{- if kindIs "map" $value -}}
+{{- $value = index $value $part -}}
+{{- else -}}
+{{- $value = index (dict) "missing" -}}
+{{- end -}}
+{{- end -}}
+{{- if not (empty $value) -}}
+{{- fail (printf "%s is not supported. Use %s: the pre-delete and pre-upgrade Jobs run the controller image." $path $replacement) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Optional CRDs.
 A deprecated key (installPolicyReportCRDs, installOpenReportsCRDs) decides
 when it is set and not null. Otherwise installOptionalCRDs decides.
