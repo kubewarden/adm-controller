@@ -276,15 +276,18 @@ additionalAnnotations: {}
 # Deprecated: use controller.containerSecurityContext and
 # auditScanner.containerSecurityContext. When both are set, this key wins.
 # The chart merges this key on top of the new key.
+# A null value counts as unset. To remove the field, set the new key to null.
 containerSecurityContext: {} # @schema deprecated:true
 # Deprecated: use controller.podSecurityContext and
 # auditScanner.podSecurityContext. When both are set, this key wins.
 # The chart merges this key on top of the new key.
+# A null value counts as unset. To remove the field, set the new key to null.
 podSecurityContext: {} # @schema deprecated:true
 # Deprecated: use preDeleteJob.containerSecurityContext,
 # preDeleteJob.podSecurityContext, postInstallJob.containerSecurityContext,
 # and postInstallJob.podSecurityContext. When both are set, this key wins.
 # The chart merges this key on top of the new key.
+# A null value counts as unset. To remove the field, set the new key to null.
 # These security contexts apply to the pre-delete, pre-upgrade, and
 # post-install hook Jobs.
 preDeleteHook: # @schema deprecated:true
@@ -533,6 +536,8 @@ additionalEnvironmentVariables: [] # @schema deprecated:true
 # When both are set, this key wins. The chart merges this key on top of the
 # new key. resources.preDeleteJob applies to the pre-delete and pre-upgrade
 # hook Jobs.
+# A null resources.<workload> counts as unset. To remove the field, set the
+# new key to null, for example controller.resources: null.
 resources: {} # @schema deprecated:true
 mTLS:
   # Enable mutual TLS authentication. This will require TLS connections with both

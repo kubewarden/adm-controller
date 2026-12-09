@@ -864,6 +864,64 @@ tests:
             requests: {cpu: 50m, memory: 64Mi}
         template: controller/pre-delete-hook.yaml
 
+  # Breaking change: on v1.39.0, a deprecated map key set to null removed the
+  # field. Now the chart treats null as unset, and the new key applies.
+  - it: "a null deprecated security context or resources map keeps the defaults of the new keys"
+    set:
+      containerSecurityContext: null
+      podSecurityContext: null
+      preDeleteHook:
+        containerSecurityContext: null
+        podSecurityContext: null
+      resources:
+        controller: null
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+        template: controller/deployment.yaml
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+        template: controller/deployment.yaml
+      - exists:
+          path: spec.template.spec.containers[0].resources.limits
+        template: controller/deployment.yaml
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+        template: controller/pre-delete-hook.yaml
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+        template: controller/pre-delete-hook.yaml
+
+  - it: "a null new security context or resources map removes the field"
+    set:
+      controller:
+        containerSecurityContext: null
+        podSecurityContext: null
+        resources: null
+      preDeleteJob:
+        containerSecurityContext: null
+        podSecurityContext: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+        template: controller/deployment.yaml
+      - notExists:
+          path: spec.template.spec.securityContext
+        template: controller/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].resources
+        template: controller/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+        template: controller/pre-delete-hook.yaml
+      - notExists:
+          path: spec.template.spec.securityContext
+        template: controller/pre-delete-hook.yaml
+
   - it: "<workload>.resources alone"
     set:
       controller.resources:
