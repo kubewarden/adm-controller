@@ -160,8 +160,8 @@ tests:
   - it: "telemetry sidecar wins over otel"
     set:
       telemetry.metrics: true
-      otel.endpoint: https://new:4317
-      otel.caSecretName: new-ca
+      global.otel.endpoint: https://new:4317
+      global.otel.caSecretName: new-ca
     asserts:
       - equal:
           path: spec.template.metadata.annotations["sidecar.opentelemetry.io/inject"]
@@ -202,7 +202,7 @@ tests:
       telemetry.tracing: true
       telemetry.mode: custom
       telemetry.custom.endpoint: https://custom:4317
-      otel.endpoint: https://new:4317
+      global.otel.endpoint: https://new:4317
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -229,8 +229,8 @@ tests:
       telemetry.mode: custom
       telemetry.custom.endpoint: https://custom:4317
       telemetry.custom.otelCollectorCertificateSecret: old-ca
-      otel.endpoint: https://new:4317
-      otel.caSecretName: new-ca
+      global.otel.endpoint: https://new:4317
+      global.otel.caSecretName: new-ca
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -255,9 +255,9 @@ tests:
 
   - it: "otel alone"
     set:
-      otel.endpoint: https://new:4317
-      otel.caSecretName: new-ca
-      otel.clientCertificateSecretName: new-client
+      global.otel.endpoint: https://new:4317
+      global.otel.caSecretName: new-ca
+      global.otel.clientCertificateSecretName: new-client
     asserts:
       - notExists:
           path: spec.template.metadata.annotations["sidecar.opentelemetry.io/inject"]

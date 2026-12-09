@@ -163,6 +163,9 @@
                 }
             }
         },
+        "common": {
+            "type": "object"
+        },
         "containerSecurityContext": {
             "deprecated": true,
             "type": "object"
@@ -205,6 +208,20 @@
                             "type": "string"
                         },
                         "tag": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "otel": {
+                    "type": "object",
+                    "properties": {
+                        "caSecretName": {
+                            "type": "string"
+                        },
+                        "clientCertificateSecretName": {
+                            "type": "string"
+                        },
+                        "endpoint": {
                             "type": "string"
                         }
                     }
@@ -463,20 +480,6 @@
         "nodeSelector": {
             "deprecated": true,
             "type": "object"
-        },
-        "otel": {
-            "type": "object",
-            "properties": {
-                "caSecretName": {
-                    "type": "string"
-                },
-                "clientCertificateSecretName": {
-                    "type": "string"
-                },
-                "endpoint": {
-                    "type": "string"
-                }
-            }
         },
         "podAnnotations": {
             "deprecated": true,
