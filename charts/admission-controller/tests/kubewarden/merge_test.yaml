@@ -366,7 +366,7 @@ tests:
         template: "templates/controller/audit-scanner.yaml"
       - equal:
           path: "spec.template.spec.imagePullSecrets"
-          value: [{name: global-secret}, {name: common-secret}, {name: common-name}, {name: legacy-secret}]
+          value: [{name: global-secret}, {name: common-secret}, {name: common-name}, {name: legacy-secret}, {name: controller-secret}]
         template: "templates/controller/pre-delete-hook.yaml"
       - contains:
           path: "spec.template.spec.containers[0].args"

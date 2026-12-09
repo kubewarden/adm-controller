@@ -156,7 +156,7 @@ spec:
       restartPolicy: OnFailure
       serviceAccountName: {{ $name }}
       {{- with include "admission-controller.podSecurityContext" $ctx }}{{ . | nindent 6 }}{{ end }}
-      {{- with include "admission-controller.imagePullSecrets" $ctx }}{{ . | nindent 6 }}{{ end }}
+      {{- with include "admission-controller.imagePullSecrets" $controllerCtx }}{{ . | nindent 6 }}{{ end }}
       {{- with include "admission-controller.affinity" $ctx }}{{ . | nindent 6 }}{{ end }}
       {{- with include "admission-controller.tolerations" $ctx }}{{ . | nindent 6 }}{{ end }}
       {{- with include "admission-controller.nodeSelector" $ctx }}{{ . | nindent 6 }}{{ end }}

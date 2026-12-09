@@ -50,8 +50,6 @@ tests:
         - c-secret
       auditScanner.imagePullSecrets:
         - a-secret
-      preDeleteJob.imagePullSecrets:
-        - d-secret
       postInstallJob.imagePullSecrets:
         - p-secret
       policyServer.imagePullSecrets:
@@ -71,7 +69,7 @@ tests:
         template: controller/audit-scanner.yaml
       - equal:
           path: spec.template.spec.imagePullSecrets
-          value: [{name: g-secret}, {name: old-secret}, {name: d-secret}]
+          value: [{name: g-secret}, {name: old-secret}, {name: c-secret}]
         template: controller/pre-delete-hook.yaml
       - equal:
           path: spec.template.spec.imagePullSecrets
