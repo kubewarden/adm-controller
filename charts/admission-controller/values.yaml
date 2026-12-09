@@ -33,11 +33,17 @@ global:
   # The chart fails the render for any other level, also when a workload
   # block, common, or the deprecated logLevel sets it.
   logLevel: info # @schema enum:[debug, info, error, ""]
-  # Labels for the workload objects (Deployment, CronJob, Jobs, and the
-  # default PolicyServer).
+  # Labels only for the workload *objects* (see workloads below).
+  # The other objects of this chart do not get these labels: the controller
+  # PodDisruptionBudget, the Services, the ServiceAccounts, the ConfigMaps,
+  # the RBAC objects, the recommended policies, and the
+  # OpenTelemetryCollector. Use additionalLabels for them.
   # The policy-reporter subchart also adds these labels to its resources.
   labels: {}
-  # Annotations for the workload objects.
+  # Annotations only for the workload *objects*, the same objects as labels.
+  # The other objects of this chart do not get these annotations. Use
+  # additionalAnnotations for them, and serviceAccount.annotations for the
+  # ServiceAccounts.
   annotations: {}
   # Labels for the pods.
   podLabels: {}
@@ -267,10 +273,21 @@ skipNamespaces:
 # block. The chart adds these secrets after global.imagePullSecrets, on every
 # workload and on every PolicyServer.
 imagePullSecrets: [] # @schema deprecated:true
-# -- Additional labels to add to all resources
+# Labels for all objects of this chart, except the CRDs. The pods of the
+# controller, the audit scanner, and the hook Jobs also get these labels. The
+# PolicyServer pods do not get them.
+# On the workload objects and the pods, these labels win over labels and
+# podLabels. The labels that the chart sets, for example
+# app.kubernetes.io/name and app.kubernetes.io/component, win over these
+# labels.
 additionalLabels: {}
 #   app: kubewarden-controller
-# -- Additional annotations to add to all resources
+# Annotations for all objects of this chart, except the CRDs. The pods of the
+# controller, the audit scanner, and the hook Jobs also get these
+# annotations. The PolicyServer pods do not get them.
+# On the workload objects, the ServiceAccounts, and the pods, these
+# annotations win over annotations, serviceAccount.annotations, and
+# podAnnotations.
 additionalAnnotations: {}
 #   owner: IT-group1
 # Deprecated: use controller.containerSecurityContext and
