@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
@@ -366,6 +367,66 @@ var _ = Describe("DefaultsApplierReconciler", func() {
 		})
 	})
 })
+
+func TestIsSupportedGVK(t *testing.T) {
+	tests := []struct {
+		name     string
+		gvk      schema.GroupVersionKind
+		expected bool
+	}{
+		{
+			name:     "a v1 PolicyServer",
+			gvk:      policiesv1.GroupVersion.WithKind("PolicyServer"),
+			expected: true,
+		},
+		{
+			name:     "a v1 ClusterAdmissionPolicy",
+			gvk:      policiesv1.GroupVersion.WithKind("ClusterAdmissionPolicy"),
+			expected: true,
+		},
+		{
+			name:     "a v1 AdmissionPolicy",
+			gvk:      policiesv1.GroupVersion.WithKind("AdmissionPolicy"),
+			expected: true,
+		},
+		{
+			name:     "a v1 ClusterAdmissionPolicyGroup",
+			gvk:      policiesv1.GroupVersion.WithKind("ClusterAdmissionPolicyGroup"),
+			expected: true,
+		},
+		{
+			name:     "a v1 AdmissionPolicyGroup",
+			gvk:      policiesv1.GroupVersion.WithKind("AdmissionPolicyGroup"),
+			expected: true,
+		},
+		{
+			name:     "a kind of the deprecated v1alpha2 version",
+			gvk:      schema.GroupVersionKind{Group: constants.KubewardenPoliciesGroup, Version: "v1alpha2", Kind: "ClusterAdmissionPolicy"},
+			expected: false,
+		},
+		{
+			name:     "a kind of a version that the CRD does not have",
+			gvk:      schema.GroupVersionKind{Group: constants.KubewardenPoliciesGroup, Version: "v1beta1", Kind: "PolicyServer"},
+			expected: false,
+		},
+		{
+			name:     "an unknown v1 kind",
+			gvk:      policiesv1.GroupVersion.WithKind("Unknown"),
+			expected: false,
+		},
+		{
+			name:     "a kind of another group",
+			gvk:      schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"},
+			expected: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.expected, isSupportedGVK(tc.gvk))
+		})
+	}
+}
 
 func TestWebhookServiceIsReady(t *testing.T) {
 	const (
