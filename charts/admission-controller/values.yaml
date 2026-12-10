@@ -153,11 +153,17 @@ global:
 common: {}
 
 # Workload blocks
-# A workload block accepts the keys of global, except imageRegistry and
-# imagePullPolicy: it sets them in image.registry and image.pullPolicy, and
-# global.imageRegistry wins over image.registry. otel works in controller
-# only. The default PolicyServer ignores the keys that the PolicyServer
-# resource has no field for, for example nodeSelector.
+# A workload block accepts the keys of global and common, and it wins over
+# them, with these exceptions:
+# - imageRegistry and imagePullPolicy: a workload block sets them in
+#   <workload>.image.registry and <workload>.image.pullPolicy.
+# - global.imageRegistry wins over <workload>.image.registry.
+# - otel works in controller only.
+# - The pre-delete and pre-upgrade Jobs (preDeleteJob) run the controller
+#   image, so they take their image from controller.image.
+#   preDeleteJob.image (deprecated) uses the image of the post-install Job.
+# - The default PolicyServer ignores the keys that the PolicyServer resource
+#   has no field for, for example nodeSelector.
 
 # Controller workload
 controller:
