@@ -58,7 +58,7 @@ url = { workspace = true }
 validator = { version = "0.21", features = ["derive"] }
 wapc = "2.1"
 wasmparser = "0.264"
-wasmtime-provider = { version = "2.27", features = ["cache"] }
+wasmtime-provider = { version = "2.28", features = ["cache"] }
 wasmtime-wasi = { workspace = true }
 webpki-roots = "1"
 
