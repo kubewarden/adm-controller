@@ -134,7 +134,9 @@ impl Evaluator {
         let mut store = Store::new(&engine, store_data);
         store.limiter(|data| &mut data.limits);
 
-        let memory_ty = MemoryType::new(5, None);
+        let memory_ty = MemoryType::new(5, None).map_err(|e| {
+            BurregoError::WasmEngineError(format!("cannot create memory type: {e}"))
+        })?;
         let memory = Memory::new(&mut store, memory_ty)
             .map_err(|e| BurregoError::WasmEngineError(format!("cannot create memory: {e}")))?;
         linker
