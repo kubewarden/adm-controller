@@ -120,6 +120,9 @@ tests:
       # The pre-delete Job runs the controller image, so it uses controller.image.pullPolicy.
       - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Never}
         template: "templates/controller/pre-delete-hook.yaml"
+      # The pre-delete Job runs the controller image, so it adds controller.imagePullSecrets.
+      - equal: {path: "spec.template.spec.imagePullSecrets", value: [{name: only-ctrl}]}
+        template: "templates/controller/pre-delete-hook.yaml"
       - notExists: {path: "metadata.labels.only"}
         template: "templates/controller/pre-delete-hook.yaml"
       - notExists: {path: "spec.template.spec.priorityClassName"}
@@ -131,6 +134,10 @@ tests:
         documentSelector: {path: kind, value: Job}
       # The pre-upgrade Job runs the controller image, so it uses controller.image.pullPolicy.
       - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Never}
+        template: "templates/controller/pre-upgrade-hook.yaml"
+        documentSelector: {path: kind, value: Job}
+      # The pre-upgrade Job runs the controller image, so it adds controller.imagePullSecrets.
+      - equal: {path: "spec.template.spec.imagePullSecrets", value: [{name: only-ctrl}]}
         template: "templates/controller/pre-upgrade-hook.yaml"
         documentSelector: {path: kind, value: Job}
       - notExists: {path: "metadata.labels.only"}
@@ -145,6 +152,9 @@ tests:
       - notExists: {path: "metadata.labels.only"}
         template: "templates/controller/post-install-hook.yaml"
       - notExists: {path: "spec.template.spec.priorityClassName"}
+        template: "templates/controller/post-install-hook.yaml"
+      # The post-install Job runs its own image, so it does not get controller.imagePullSecrets.
+      - notExists: {path: "spec.template.spec.imagePullSecrets"}
         template: "templates/controller/post-install-hook.yaml"
       - notContains: {path: "spec.template.spec.containers[0].env", content: {name: ONLY, value: only-ctrl}}
         template: "templates/controller/post-install-hook.yaml"
