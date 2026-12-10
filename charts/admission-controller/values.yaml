@@ -564,6 +564,103 @@ skipNamespaces:
   - security-scan
   - tigera-operator
 
+# crdVersion is the apiVersion used for all default policy and PolicyServer resources
+crdVersion: "policies.kubewarden.io/v1"
+
+# Optional CRDs.
+installOptionalCRDs:
+  # deploy reports.openreports.io, clusterreports.openreports.io CRDs
+  # Set to false if they are already defined inside of the cluster
+  openReports: true
+  # deploy policyreports.wgpolicyk8s.io, clusterpolicyreports.wgpolicyk8s.io CRDs
+  # Set to false if they are already defined inside of the cluster
+  #
+  # These reports are marked as DEPRECATED and its support will be removed in a
+  # future release, in favour of OpenReports.
+  policyReports: false
+# Deprecated: use installOptionalCRDs.policyReports. When this key is not null,
+# it wins.
+installPolicyReportCRDs: null # @schema type:[boolean, null]; deprecated:true
+# Deprecated: use installOptionalCRDs.openReports. When this key is not null,
+# it wins.
+installOpenReportsCRDs: null # @schema type:[boolean, null]; deprecated:true
+
+# Recommended policies configuration
+recommendedPolicies:
+  enabled: false
+  # Used to define the registry where the Kubewarden policies are mirrored.
+  # This can be useful if the registry used to mirror container images does
+  # not support OCI artifacts.
+  # If this field is not defined, global.imageRegistry is used, or ghcr.io
+  # when global.imageRegistry is empty.
+  defaultPoliciesRegistry: ""
+  # Additional namespaces that recommended policies will not apply to:
+  skipAdditionalNamespaces: []
+  defaultPolicyMode: "monitor"
+
+  allowPrivilegeEscalationPolicy:
+    module:
+      repository: "kubewarden/policies/allow-privilege-escalation-psp"
+      tag: v1.0.16
+    name: "no-privilege-escalation"
+    settings:
+      allowPrivilegeEscalation: false
+
+  hostNamespacePolicy:
+    module:
+      repository: "kubewarden/policies/host-namespaces-psp"
+      tag: v1.1.14
+    name: "no-host-namespace-sharing"
+    settings:
+      allow_host_ipc: false
+      allow_host_network: false
+      allow_host_pid: false
+      allow_host_ports: []
+
+  podPrivilegedPolicy:
+    module:
+      repository: "kubewarden/policies/pod-privileged"
+      tag: v1.0.14
+    name: "no-privileged-pod"
+    settings:
+      skip_init_containers: false
+      skip_ephemeral_containers: false
+
+  userGroupPolicy:
+    module:
+      repository: "kubewarden/policies/user-group-psp"
+      tag: v1.1.5
+    name: "do-not-run-as-root"
+    settings:
+      run_as_user:
+        rule: "MustRunAsNonRoot"
+      run_as_group:
+        rule: "RunAsAny"
+      supplemental_groups:
+        rule: "RunAsAny"
+      validate_container_image_configuration: false
+
+  hostPathsPolicy:
+    module:
+      repository: "kubewarden/policies/hostpaths-psp"
+      tag: v1.1.13
+    name: "do-not-share-host-paths"
+    settings:
+      allowedHostPaths:
+        - pathPrefix: "/tmp"
+          readOnly: true
+
+  capabilitiesPolicy:
+    module:
+      repository: "kubewarden/policies/capabilities-psp"
+      tag: v1.0.16
+    name: "drop-capabilities"
+    settings:
+      allowed_capabilities: []
+      required_drop_capabilities:
+        - ALL
+      default_add_capabilities: []
+
 # Deprecated: use global.imagePullSecrets or the imagePullSecrets of a workload
 # block. The chart adds these secrets after global.imagePullSecrets, on every
 # workload and on every PolicyServer.
@@ -829,100 +926,3 @@ policy-reporter:
   sourceFilters:
     - selector:
         source: kubewarden
-
-# crdVersion is the apiVersion used for all default policy and PolicyServer resources
-crdVersion: "policies.kubewarden.io/v1"
-
-# Optional CRDs.
-installOptionalCRDs:
-  # deploy reports.openreports.io, clusterreports.openreports.io CRDs
-  # Set to false if they are already defined inside of the cluster
-  openReports: true
-  # deploy policyreports.wgpolicyk8s.io, clusterpolicyreports.wgpolicyk8s.io CRDs
-  # Set to false if they are already defined inside of the cluster
-  #
-  # These reports are marked as DEPRECATED and its support will be removed in a
-  # future release, in favour of OpenReports.
-  policyReports: false
-# Deprecated: use installOptionalCRDs.policyReports. When this key is not null,
-# it wins.
-installPolicyReportCRDs: null # @schema type:[boolean, null]; deprecated:true
-# Deprecated: use installOptionalCRDs.openReports. When this key is not null,
-# it wins.
-installOpenReportsCRDs: null # @schema type:[boolean, null]; deprecated:true
-
-# Recommended policies configuration
-recommendedPolicies:
-  enabled: false
-  # Used to define the registry where the Kubewarden policies are mirrored.
-  # This can be useful if the registry used to mirror container images does
-  # not support OCI artifacts.
-  # If this field is not defined, global.imageRegistry is used, or ghcr.io
-  # when global.imageRegistry is empty.
-  defaultPoliciesRegistry: ""
-  # Additional namespaces that recommended policies will not apply to:
-  skipAdditionalNamespaces: []
-  defaultPolicyMode: "monitor"
-
-  allowPrivilegeEscalationPolicy:
-    module:
-      repository: "kubewarden/policies/allow-privilege-escalation-psp"
-      tag: v1.0.16
-    name: "no-privilege-escalation"
-    settings:
-      allowPrivilegeEscalation: false
-
-  hostNamespacePolicy:
-    module:
-      repository: "kubewarden/policies/host-namespaces-psp"
-      tag: v1.1.14
-    name: "no-host-namespace-sharing"
-    settings:
-      allow_host_ipc: false
-      allow_host_network: false
-      allow_host_pid: false
-      allow_host_ports: []
-
-  podPrivilegedPolicy:
-    module:
-      repository: "kubewarden/policies/pod-privileged"
-      tag: v1.0.14
-    name: "no-privileged-pod"
-    settings:
-      skip_init_containers: false
-      skip_ephemeral_containers: false
-
-  userGroupPolicy:
-    module:
-      repository: "kubewarden/policies/user-group-psp"
-      tag: v1.1.5
-    name: "do-not-run-as-root"
-    settings:
-      run_as_user:
-        rule: "MustRunAsNonRoot"
-      run_as_group:
-        rule: "RunAsAny"
-      supplemental_groups:
-        rule: "RunAsAny"
-      validate_container_image_configuration: false
-
-  hostPathsPolicy:
-    module:
-      repository: "kubewarden/policies/hostpaths-psp"
-      tag: v1.1.13
-    name: "do-not-share-host-paths"
-    settings:
-      allowedHostPaths:
-        - pathPrefix: "/tmp"
-          readOnly: true
-
-  capabilitiesPolicy:
-    module:
-      repository: "kubewarden/policies/capabilities-psp"
-      tag: v1.0.16
-    name: "drop-capabilities"
-    settings:
-      allowed_capabilities: []
-      required_drop_capabilities:
-        - ALL
-      default_add_capabilities: []
