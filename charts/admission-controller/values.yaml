@@ -513,11 +513,12 @@ postInstallJob:
     capabilities:
       drop:
         - ALL
-# Deprecated: use controller.podAnnotations. When both are set, this key wins.
+# Deprecated: use controller.podAnnotations. When it is set, it replaces the
+# podAnnotations of global, common, and controller.
 podAnnotations: {} # @schema deprecated:true
 # Deprecated: use the nodeSelector of a workload block, or global.nodeSelector.
-# When both are set, this key wins on the controller, the audit scanner, and
-# the hook Jobs.
+# When it is set, it replaces the nodeSelector of global, common, and the
+# workload block on the controller, the audit scanner, and the hook Jobs.
 nodeSelector: {} # @schema deprecated:true
 # Deprecated: use controller.extraEnv and preDeleteJob.extraEnv.
 # additionalEnvironmentVariables is a list of additional environment variables
@@ -730,7 +731,9 @@ policyServer:
   env: [] # @schema deprecated:true
   # Annotations for the PolicyServer resource and, as in earlier chart
   # versions, for the PolicyServer pods.
-  # For the pods, this key replaces podAnnotations when it is set.
+  # For the pods, this key replaces the podAnnotations of global, common, and
+  # policyServer when it is set. A later release removes this use for the
+  # pods. Use policyServer.podAnnotations for the pods.
   annotations: {}
   # Resource limits and requests of the PolicyServer pods.
   resources: {}

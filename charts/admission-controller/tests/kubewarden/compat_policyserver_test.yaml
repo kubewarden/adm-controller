@@ -174,10 +174,14 @@ tests:
           path: data["policyserver-default.yaml"]
           pattern: '(?m)^metadata:(\n  .*)*\n  annotations:\n    foo: bar$'
 
-  - it: "policyServer.annotations wins over policyServer.podAnnotations in spec.annotations"
+  - it: "policyServer.annotations replaces the podAnnotations of global, common, and policyServer in spec.annotations"
     set:
       policyServer.annotations:
         foo: old
+      global.podAnnotations:
+        g: x
+      common.podAnnotations:
+        c: x
       policyServer.podAnnotations:
         foo: new
         other: x
@@ -187,7 +191,7 @@ tests:
           pattern: '(?m)^spec:(\n  .*)*\n  annotations:\n    "foo": "old"$'
       - notMatchRegex:
           path: data["policyserver-default.yaml"]
-          pattern: '"foo": "new"'
+          pattern: '"foo": "new"|"g": "x"|"c": "x"'
       - notMatchRegex:
           path: data["policyserver-default.yaml"]
           pattern: 'other'

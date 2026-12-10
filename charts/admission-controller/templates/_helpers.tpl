@@ -513,7 +513,11 @@ The modes:
   map:      set means a non-empty map. The value is the new value with the
             deprecated map merged on top, so the missing leaves come from the
             new key. A null leaf of the deprecated map removes the leaf.
-  replace:  set means not empty. The value is the deprecated value verbatim.
+  replace:  set means not empty. The value is the deprecated value verbatim,
+            and the contract values of global, common, and the workload block
+            do not apply. This keeps the output of a deprecated map key as in
+            v1.39.0. Only deprecated keys use this mode.
+TODO: remove the replace mode when the chart removes the deprecated keys.
 */}}
 {{- define "admission-controller._legacy" -}}
 {{- $out := dict -}}
@@ -569,6 +573,13 @@ the same way as Helm removes a default value when the user sets it to null.
 
 {{/*
 admission-controller._aliases lists the deprecated keys of each workload key.
+The aliases in replace mode support the deprecated map keys: when one is set,
+the pods get its map as in v1.39.0, and the same key of global, common, and
+the workload block does not apply. policyServer.annotations is a special case:
+it is also the annotation map of the PolicyServer resource, so a value set for
+the resource also replaces the pod annotations of the PolicyServer.
+TODO: remove the replace aliases when the chart removes the deprecated keys.
+Then the map merge of the contract applies.
 */}}
 {{- define "admission-controller._aliases" -}}
 controller:
@@ -760,6 +771,13 @@ which has its own fields for the pod labels and annotations.
 {{- include "admission-controller._map" (dict "ctx" . "key" "podLabels") -}}
 {{- end -}}
 
+{{/*
+When the deprecated alias is set, its map replaces the merged podAnnotations.
+Read admission-controller._aliases.
+TODO: when the chart removes the deprecated keys, remove the alias lookup and
+render admission-controller._map only. policyServer.annotations then goes to
+the PolicyServer resource only.
+*/}}
 {{- define "admission-controller.podAnnotationsMap" -}}
 {{- $old := include "admission-controller._alias" (dict "ctx" . "key" "podAnnotations") | fromYaml -}}
 {{- if hasKey $old "value" -}}
@@ -798,6 +816,13 @@ priorityClassName: {{ . | quote }}
 {{- include "admission-controller._field" (dict "name" "envFrom" "value" (include "admission-controller._list" (dict "ctx" . "key" "extraEnvFrom") | fromYamlArray)) -}}
 {{- end -}}
 
+{{/*
+admission-controller.nodeSelector and admission-controller.affinity render the
+deprecated alias in replace mode when it is set. Read
+admission-controller._aliases.
+TODO: when the chart removes the deprecated keys, remove the alias lookup and
+render admission-controller._map only.
+*/}}
 {{- define "admission-controller.nodeSelector" -}}
 {{- $old := include "admission-controller._alias" (dict "ctx" . "key" "nodeSelector") | fromYaml -}}
 {{- if hasKey $old "value" -}}
