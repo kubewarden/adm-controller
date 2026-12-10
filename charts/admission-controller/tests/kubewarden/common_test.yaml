@@ -33,6 +33,13 @@ tests:
       - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Never}
         template: "templates/controller/post-install-hook.yaml"
 
+  # common has no registry: global.imageRegistry or image.registry set it.
+  - it: "should reject common.imageRegistry"
+    set: {common: {imageRegistry: r.io}}
+    asserts:
+      - failedTemplate: {errorPattern: '^common\.imageRegistry is not supported\. Use global\.imageRegistry, or the image\.registry of a workload block\.'}
+        template: "templates/controller/deployment.yaml"
+
   - it: "should render common.logLevel on every workload"
     set:
       common:
