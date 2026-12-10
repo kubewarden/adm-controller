@@ -41,7 +41,7 @@ global:
   # The policy-reporter subchart also adds these labels to its resources.
   labels: {}
   # Annotations only for the workload *objects*, the same objects as labels.
-  # The other objects of this chart do not get these annotations. Use
+  # The other objects of this chart do not receive these annotations. Use
   # additionalAnnotations for them, and serviceAccount.annotations for the
   # ServiceAccounts.
   annotations: {}
@@ -274,9 +274,9 @@ skipNamespaces:
 # workload and on every PolicyServer.
 imagePullSecrets: [] # @schema deprecated:true
 # Labels for all objects of this chart, except the CRDs. The pods of the
-# controller, the audit scanner, and the hook Jobs also get these labels. The
+# controller, the audit scanner, and the hook Jobs also obtain these labels. The
 # PolicyServer pods do not get them.
-# On the workload objects and the pods, these labels win over labels and
+# On the workload objects and the pods, these take precedence over labels and
 # podLabels. The labels that the chart sets, for example
 # app.kubernetes.io/name and app.kubernetes.io/component, win over these
 # labels.
