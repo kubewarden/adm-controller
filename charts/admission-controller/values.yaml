@@ -223,6 +223,300 @@ controller:
     # This secret must contain `tls.crt` and `tls.key` keys.
     clientCertificateSecretName: ""
 
+# auditScanner workload
+auditScanner:
+  enabled: true
+  # Deprecated: use auditScanner.enabled. When both are set, this key wins.
+  enable: null # @schema type:[boolean, null]; deprecated:true
+  policyReporter: false
+  # The default audit-scanner ServiceAccount is bound to the ClusterRoles:
+  # - view: Allows read-only access to most objects in a namespace.
+  #   Does not allow viewing secrets, roles or role bindings.
+  # - audit-scanner-cluster-role: Allows read-write to Kubewarden resources
+  #   and Reports
+  serviceAccountName: audit-scanner
+  image:
+    # audit-scanner image to be used
+    repository: "kubewarden/adm-controller/audit-scanner"
+    tag: v1.39.0
+    # Registry for the image. global.imageRegistry replaces it when set.
+    registry: ghcr.io
+    # Pull policy for the image. If it is empty, the chart uses common.imagePullPolicy, then global.imagePullPolicy.
+    pullPolicy: ""
+  cronJob:
+    schedule: "0 * * * *" # every 60 minutes
+    failedJobsHistoryLimit: 5
+    successfulJobsHistoryLimit: 3
+  containerRestartPolicy: Never
+  # Audit scanner allow users to use Kubernetes policy working group
+  # PolicyReports CRDs or OpenReports CRDs to store the results of the
+  # audits. Therefore, user can choose between: openreports or policyreport.
+  # If not defined, the audit scanner default value is used.
+  #
+  # The CRDs used to store the audit scanner results must be installed in the
+  # cluster. You can install both.
+  # If you want to use the PolicyReports CRDs, enable
+  # installOptionalCRDs.policyReports. If you want to use the OpenReports CRDs,
+  # enable installOptionalCRDs.openReports.
+  reportCRDsKind: "openreports"
+  # Additional namespaces that the audit scanner will not scan:
+  skipAdditionalNamespaces: []
+  # Output result of scan to stdout in JSON upon completion
+  outputScan: false
+  # Configures whether (Cluster)Reports are created, updated or deleted in
+  # Kubernetes/etcd. When true, no (Cluster)Report is created, updated, or
+  # deleted; existing reports are left untouched.
+  disableStore: false
+  # Configures the number of Namespaces to be audited in parallel
+  parallelNamespaces: 1
+  # Configures the number of resources to be audited in parallel
+  parallelResources: 100
+  # Configures the number of policies to evaluate for a given resource in parallel
+  parallelPolicies: 5
+  # Configures the number of resources to fetch from the Kubernetes API server when paginating
+  pageSize: 100
+  resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 300Mi
+  # Security context for the pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  # Security context for the containers of the pod.
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+# policyServer workload
+# default Policy Server settings
+# The default PolicyServer takes the keys of global that its CRD supports:
+# imageRegistry, imagePullSecrets (through the controller), logLevel, labels,
+# annotations, podLabels, podAnnotations, tolerations, affinity,
+# priorityClassName, extraEnv, and
+# serviceAccount.annotations.
+# It does not take nodeSelector, topologySpreadConstraints, extraEnvFrom,
+# extraVolumes, or extraVolumeMounts, because the PolicyServer CRD has no
+# fields for them.
+policyServer:
+  enabled: true
+  replicas: 1
+  # Deprecated: use policyServer.replicas. When both are set, this key wins.
+  replicaCount: null # @schema type:[integer, null]; deprecated:true
+  # PodDisruptionBudget of the PolicyServer pods.
+  # Only one of minAvailable,maxUnavailable can be enabled:
+  # podDisruptionBudget:
+  #   minAvailable: 30%
+  #   maxUnavailable: 1
+  podDisruptionBudget: {}
+  # Deprecated: use policyServer.podDisruptionBudget. When one of
+  # minAvailable and maxUnavailable is set, the chart uses these two keys and
+  # ignores policyServer.podDisruptionBudget.
+  minAvailable: null # @schema type:[integer, string, null]; deprecated:true
+  maxUnavailable: null # @schema type:[integer, string, null]; deprecated:true
+  # The PolicyServer resource has no pull policy field, so this map has no
+  # pullPolicy.
+  image:
+    repository: "kubewarden/adm-controller/policy-server"
+    tag: v1.39.0
+    # Registry for the image. global.imageRegistry replaces it when set.
+    registry: ghcr.io
+  serviceAccountName: policy-server
+  # Configmap containing a Sigstore verification configuration under a key
+  # named `verification-config`. Must be on the same ns as the PolicyServer.
+  # verificationConfig: your_configmap
+
+  # Configmap containing a Sigstore trust configuration (ClientTrustConfig JSON)
+  # under a key named `sigstore-trust-config`. Must be on the same ns as the
+  # PolicyServer. This is used to configure a custom Sigstore instance.
+  # sigstoreTrustConfig: your_configmap
+
+  permissions:
+    # All permissions are cluster-wide. Even namespaced resources are
+    # granted access in all namespaces at this time.
+    # By default, permissions are given for get,list,watch unless verbs
+    # are specified.
+    - apiGroup: ""
+      resources:
+        - namespaces
+        - pods
+        - services
+        - configmaps
+    - apiGroup: "networking.k8s.io"
+      resources:
+        - ingresses
+    - apiGroup: "authorization.k8s.io"
+      resources:
+        - "subjectaccessreviews"
+      verbs:
+        - create
+  # Extra environment variables for the PolicyServer.
+  # Each entry is a Kubernetes EnvVar with name, and value or valueFrom.
+  # The chart sets KUBEWARDEN_LOG_LEVEL from the log level, unless an entry
+  # has this name.
+  extraEnv: []
+  # Deprecated: use policyServer.extraEnv. The chart adds these entries after
+  # policyServer.extraEnv.
+  env: [] # @schema deprecated:true
+  # Annotations for the PolicyServer resource and, as in earlier chart
+  # versions, for the PolicyServer pods.
+  # For the pods, this key replaces the podAnnotations of global, common, and
+  # policyServer when it is set. A later release removes this use for the
+  # pods. Use policyServer.podAnnotations for the pods.
+  annotations: {}
+  # Resource limits and requests of the PolicyServer pods.
+  resources: {}
+  # Security context for the pod.
+  podSecurityContext: {}
+  # Security context for the containers of the pod.
+  containerSecurityContext: {}
+  # Deprecated: use policyServer.podSecurityContext and
+  # policyServer.containerSecurityContext. When it is set, this key wins.
+  # follows the format of https://docs.kubewarden.io/reference/CRDs#policyserversecurity
+  securityContexts: {} # @schema deprecated:true
+  # imagePullSecret stores the secret name used to pull policy modules from
+  # OCI registries. The secret should be in the same namespace of the Policy
+  # Server. It is not for the PolicyServer image: use imagePullSecrets for that.
+  #
+  # Example of usage:
+  # imagePullSecret: "mysecret"
+  imagePullSecret: ""
+  # insecureSources stores a list of allowed insecure registries.
+  #
+  # Example of usage:
+  #insecureSources:
+  #  - "source1"
+  #  - "source2"
+  # @schema item: string
+  insecureSources: []
+  # sourceAuthorities is a list of the URIs and their PEM encoded certificates
+  # used to authenticate them
+  #
+  # Example of usage:
+  # sourceAuthorities:
+  #   - uri: "uri1"
+  #     certs:
+  #       - "cert1"
+  #       - "cert2"
+  #   - uri: "uri2"
+  #     certs:
+  #       - "cert3"
+  #   - uri: "uri3"
+  #     certs:
+  #       - "cert4"
+  # @schema type:[array]
+  sourceAuthorities: []
+  # namespacedPoliciesCapabilities lists host capability API calls allowed
+  # for namespaced policies running on this PolicyServer.
+  # Supported patterns: [] (none), "*" (all), "category/*",
+  # "category/version/*", or specific paths.
+  # Example:
+  # namespacedPoliciesCapabilities:
+  #   - "oci/*"
+  #   - "net/v1/dns_lookup_host"
+  namespacedPoliciesCapabilities: # @schema type:[array, null]
+    - "*" # @schema minLength:1; anyOf: [{description: "Global wildcard", const: "*"}, {description: "Category wildcard: <category>/*", pattern: "^[a-z0-9_-]+/\\*$"}, {description: "Sub-category wildcard: <category>/<path...>/*", pattern: "^[a-z0-9_-]+(/[a-z0-9_-]+)+/\\*$"}, {description: "Fully-qualified capability path: <category>/<path...>", pattern: "^[a-z0-9_-]+(/[a-z0-9_-]+)+$"}]
+  # Deprecated: use policyServer.resources.limits and
+  # policyServer.resources.requests. When it is set, this key wins.
+  limits: {} # @schema deprecated:true
+  requests: {} # @schema deprecated:true
+  # Port configuration for the policy server.
+  # These ports are used for the webhook, readiness probe, and metrics endpoints.
+  # Important when hostNetwork is enabled or when running multiple PolicyServers
+  # on the same node, as they must not conflict.
+  #
+  # Default values (if not specified):
+  # - webhookPort: 8443
+  # - readinessProbePort: 8081
+  # - metricsPort: default value defined in the controller (8080)
+  #
+  # webhookPort: 9443
+  # readinessProbePort: 9081
+  # metricsPort: 9080
+
+  # affinity configures affinity rules for the default PolicyServer.
+  # The chart merges global.affinity and this key. This key wins on a
+  # duplicate key.
+  # When hostNetwork is enabled, users should set appropriate podAntiAffinity
+  # rules here to prevent host-port conflicts between PolicyServer replicas.
+  # affinity:
+  #   podAntiAffinity:
+  #     requiredDuringSchedulingIgnoredDuringExecution:
+  #     - labelSelector:
+  #         matchLabels:
+  #           kubewarden/policy-server: default
+  #       topologyKey: kubernetes.io/hostname
+  affinity: {}
+  
+# preDeleteJob, preUpgradeJob (alias of preDeleteJob), postInstallJob workloads
+#
+# The preDeleteJob (and preUpgradeJob alias) run the controller image.
+# Both Jobs use the values of preDeleteJob, and the image of controller.
+preDeleteJob:
+  # Deprecated: use postInstallJob.image.repository and postInstallJob.image.tag.
+  # These keys set the image of the post-install Job, not of the pre-delete
+  # Job. When both are set, this key wins.
+  # The chart fails the render when this map sets pullPolicy or registry: the
+  # pre-delete and pre-upgrade Jobs take them from controller.image.
+  image: # @schema deprecated:true
+    repository: "" # @schema deprecated:true
+    tag: "" # @schema deprecated:true
+  resources:
+    limits:
+      cpu: 100m
+      memory: 128Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+  # Security context for the pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  # Security context for the containers of the pod.
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+postInstallJob:
+  image:
+    # kuberlr-kubectl image to be used
+    repository: "rancher/kuberlr-kubectl"
+    tag: v9.0.2
+    # Registry for the image. global.imageRegistry replaces it when set.
+    registry: ghcr.io
+    # Pull policy for the image. If it is empty, the chart uses common.imagePullPolicy, then global.imagePullPolicy.
+    pullPolicy: ""
+  resources:
+    limits:
+      cpu: 100m
+      memory: 128Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+  # Security context for the pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  # Security context for the containers of the pod.
+  # The chart always adds runAsUser: 1000 and runAsGroup: 1000.
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
 # skipNamespaces lists the namespaces that the audit scanner and the
 # recommended policies skip. Helm replaces a list as a whole: to add
 # namespaces, use auditScanner.skipAdditionalNamespaces and
@@ -479,68 +773,6 @@ image: # @schema deprecated:true
   repository: "" # @schema deprecated:true
   tag: "" # @schema deprecated:true
   pullPolicy: "" # @schema deprecated:true
-  
-# preDeleteJob, preUpgradeJob (alias of preDeleteJob), postInstallJob workloads
-#
-# The preDeleteJob (and preUpgradeJob alias) run the controller image.
-# Both Jobs use the values of preDeleteJob, and the image of controller.
-preDeleteJob:
-  # Deprecated: use postInstallJob.image.repository and postInstallJob.image.tag.
-  # These keys set the image of the post-install Job, not of the pre-delete
-  # Job. When both are set, this key wins.
-  # The chart fails the render when this map sets pullPolicy or registry: the
-  # pre-delete and pre-upgrade Jobs take them from controller.image.
-  image: # @schema deprecated:true
-    repository: "" # @schema deprecated:true
-    tag: "" # @schema deprecated:true
-  resources:
-    limits:
-      cpu: 100m
-      memory: 128Mi
-    requests:
-      cpu: 50m
-      memory: 64Mi
-  # Security context for the pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    seccompProfile:
-      type: RuntimeDefault
-  # Security context for the containers of the pod.
-  containerSecurityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop:
-        - ALL
-postInstallJob:
-  image:
-    # kuberlr-kubectl image to be used
-    repository: "rancher/kuberlr-kubectl"
-    tag: v9.0.2
-    # Registry for the image. global.imageRegistry replaces it when set.
-    registry: ghcr.io
-    # Pull policy for the image. If it is empty, the chart uses common.imagePullPolicy, then global.imagePullPolicy.
-    pullPolicy: ""
-  resources:
-    limits:
-      cpu: 100m
-      memory: 128Mi
-    requests:
-      cpu: 50m
-      memory: 64Mi
-  # Security context for the pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    seccompProfile:
-      type: RuntimeDefault
-  # Security context for the containers of the pod.
-  # The chart always adds runAsUser: 1000 and runAsGroup: 1000.
-  containerSecurityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop:
-        - ALL
 # Deprecated: use controller.podAnnotations. When it is set, it replaces the
 # podAnnotations of global, common, and controller.
 podAnnotations: {} # @schema deprecated:true
@@ -579,78 +811,6 @@ mTLS:
   configMapName: ""
 # Deprecated: use controller.replicas. When both are set, this key wins.
 replicas: null # @schema type:[integer, null]; deprecated:true
-
-# auditScanner workload
-auditScanner:
-  enabled: true
-  # Deprecated: use auditScanner.enabled. When both are set, this key wins.
-  enable: null # @schema type:[boolean, null]; deprecated:true
-  policyReporter: false
-  # The default audit-scanner ServiceAccount is bound to the ClusterRoles:
-  # - view: Allows read-only access to most objects in a namespace.
-  #   Does not allow viewing secrets, roles or role bindings.
-  # - audit-scanner-cluster-role: Allows read-write to Kubewarden resources
-  #   and Reports
-  serviceAccountName: audit-scanner
-  image:
-    # audit-scanner image to be used
-    repository: "kubewarden/adm-controller/audit-scanner"
-    tag: v1.39.0
-    # Registry for the image. global.imageRegistry replaces it when set.
-    registry: ghcr.io
-    # Pull policy for the image. If it is empty, the chart uses common.imagePullPolicy, then global.imagePullPolicy.
-    pullPolicy: ""
-  cronJob:
-    schedule: "0 * * * *" # every 60 minutes
-    failedJobsHistoryLimit: 5
-    successfulJobsHistoryLimit: 3
-  containerRestartPolicy: Never
-  # Audit scanner allow users to use Kubernetes policy working group
-  # PolicyReports CRDs or OpenReports CRDs to store the results of the
-  # audits. Therefore, user can choose between: openreports or policyreport.
-  # If not defined, the audit scanner default value is used.
-  #
-  # The CRDs used to store the audit scanner results must be installed in the
-  # cluster. You can install both.
-  # If you want to use the PolicyReports CRDs, enable
-  # installOptionalCRDs.policyReports. If you want to use the OpenReports CRDs,
-  # enable installOptionalCRDs.openReports.
-  reportCRDsKind: "openreports"
-  # Additional namespaces that the audit scanner will not scan:
-  skipAdditionalNamespaces: []
-  # Output result of scan to stdout in JSON upon completion
-  outputScan: false
-  # Configures whether (Cluster)Reports are created, updated or deleted in
-  # Kubernetes/etcd. When true, no (Cluster)Report is created, updated, or
-  # deleted; existing reports are left untouched.
-  disableStore: false
-  # Configures the number of Namespaces to be audited in parallel
-  parallelNamespaces: 1
-  # Configures the number of resources to be audited in parallel
-  parallelResources: 100
-  # Configures the number of policies to evaluate for a given resource in parallel
-  parallelPolicies: 5
-  # Configures the number of resources to fetch from the Kubernetes API server when paginating
-  pageSize: 100
-  resources:
-    limits:
-      cpu: 500m
-      memory: 1Gi
-    requests:
-      cpu: 250m
-      memory: 300Mi
-  # Security context for the pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    seccompProfile:
-      type: RuntimeDefault
-  # Security context for the containers of the pod.
-  containerSecurityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop:
-        - ALL
 # Values to configure the policy reporter subchart enabled by the
 # auditScanner.policyReporter flag
 policy-reporter:
@@ -692,166 +852,6 @@ installPolicyReportCRDs: null # @schema type:[boolean, null]; deprecated:true
 # Deprecated: use installOptionalCRDs.openReports. When this key is not null,
 # it wins.
 installOpenReportsCRDs: null # @schema type:[boolean, null]; deprecated:true
-
-# policyServer workload
-# default Policy Server settings
-# The default PolicyServer takes the keys of global that its CRD supports:
-# imageRegistry, imagePullSecrets (through the controller), logLevel, labels,
-# annotations, podLabels, podAnnotations, tolerations, affinity,
-# priorityClassName, extraEnv, and
-# serviceAccount.annotations.
-# It does not take nodeSelector, topologySpreadConstraints, extraEnvFrom,
-# extraVolumes, or extraVolumeMounts, because the PolicyServer CRD has no
-# fields for them.
-policyServer:
-  enabled: true
-  replicas: 1
-  # Deprecated: use policyServer.replicas. When both are set, this key wins.
-  replicaCount: null # @schema type:[integer, null]; deprecated:true
-  # PodDisruptionBudget of the PolicyServer pods.
-  # Only one of minAvailable,maxUnavailable can be enabled:
-  # podDisruptionBudget:
-  #   minAvailable: 30%
-  #   maxUnavailable: 1
-  podDisruptionBudget: {}
-  # Deprecated: use policyServer.podDisruptionBudget. When one of
-  # minAvailable and maxUnavailable is set, the chart uses these two keys and
-  # ignores policyServer.podDisruptionBudget.
-  minAvailable: null # @schema type:[integer, string, null]; deprecated:true
-  maxUnavailable: null # @schema type:[integer, string, null]; deprecated:true
-  # The PolicyServer resource has no pull policy field, so this map has no
-  # pullPolicy.
-  image:
-    repository: "kubewarden/adm-controller/policy-server"
-    tag: v1.39.0
-    # Registry for the image. global.imageRegistry replaces it when set.
-    registry: ghcr.io
-  serviceAccountName: policy-server
-  # Configmap containing a Sigstore verification configuration under a key
-  # named `verification-config`. Must be on the same ns as the PolicyServer.
-  # verificationConfig: your_configmap
-
-  # Configmap containing a Sigstore trust configuration (ClientTrustConfig JSON)
-  # under a key named `sigstore-trust-config`. Must be on the same ns as the
-  # PolicyServer. This is used to configure a custom Sigstore instance.
-  # sigstoreTrustConfig: your_configmap
-
-  permissions:
-    # All permissions are cluster-wide. Even namespaced resources are
-    # granted access in all namespaces at this time.
-    # By default, permissions are given for get,list,watch unless verbs
-    # are specified.
-    - apiGroup: ""
-      resources:
-        - namespaces
-        - pods
-        - services
-        - configmaps
-    - apiGroup: "networking.k8s.io"
-      resources:
-        - ingresses
-    - apiGroup: "authorization.k8s.io"
-      resources:
-        - "subjectaccessreviews"
-      verbs:
-        - create
-  # Extra environment variables for the PolicyServer.
-  # Each entry is a Kubernetes EnvVar with name, and value or valueFrom.
-  # The chart sets KUBEWARDEN_LOG_LEVEL from the log level, unless an entry
-  # has this name.
-  extraEnv: []
-  # Deprecated: use policyServer.extraEnv. The chart adds these entries after
-  # policyServer.extraEnv.
-  env: [] # @schema deprecated:true
-  # Annotations for the PolicyServer resource and, as in earlier chart
-  # versions, for the PolicyServer pods.
-  # For the pods, this key replaces the podAnnotations of global, common, and
-  # policyServer when it is set. A later release removes this use for the
-  # pods. Use policyServer.podAnnotations for the pods.
-  annotations: {}
-  # Resource limits and requests of the PolicyServer pods.
-  resources: {}
-  # Security context for the pod.
-  podSecurityContext: {}
-  # Security context for the containers of the pod.
-  containerSecurityContext: {}
-  # Deprecated: use policyServer.podSecurityContext and
-  # policyServer.containerSecurityContext. When it is set, this key wins.
-  # follows the format of https://docs.kubewarden.io/reference/CRDs#policyserversecurity
-  securityContexts: {} # @schema deprecated:true
-  # imagePullSecret stores the secret name used to pull policy modules from
-  # OCI registries. The secret should be in the same namespace of the Policy
-  # Server. It is not for the PolicyServer image: use imagePullSecrets for that.
-  #
-  # Example of usage:
-  # imagePullSecret: "mysecret"
-  imagePullSecret: ""
-  # insecureSources stores a list of allowed insecure registries.
-  #
-  # Example of usage:
-  #insecureSources:
-  #  - "source1"
-  #  - "source2"
-  # @schema item: string
-  insecureSources: []
-  # sourceAuthorities is a list of the URIs and their PEM encoded certificates
-  # used to authenticate them
-  #
-  # Example of usage:
-  # sourceAuthorities:
-  #   - uri: "uri1"
-  #     certs:
-  #       - "cert1"
-  #       - "cert2"
-  #   - uri: "uri2"
-  #     certs:
-  #       - "cert3"
-  #   - uri: "uri3"
-  #     certs:
-  #       - "cert4"
-  # @schema type:[array]
-  sourceAuthorities: []
-  # namespacedPoliciesCapabilities lists host capability API calls allowed
-  # for namespaced policies running on this PolicyServer.
-  # Supported patterns: [] (none), "*" (all), "category/*",
-  # "category/version/*", or specific paths.
-  # Example:
-  # namespacedPoliciesCapabilities:
-  #   - "oci/*"
-  #   - "net/v1/dns_lookup_host"
-  namespacedPoliciesCapabilities: # @schema type:[array, null]
-    - "*" # @schema minLength:1; anyOf: [{description: "Global wildcard", const: "*"}, {description: "Category wildcard: <category>/*", pattern: "^[a-z0-9_-]+/\\*$"}, {description: "Sub-category wildcard: <category>/<path...>/*", pattern: "^[a-z0-9_-]+(/[a-z0-9_-]+)+/\\*$"}, {description: "Fully-qualified capability path: <category>/<path...>", pattern: "^[a-z0-9_-]+(/[a-z0-9_-]+)+$"}]
-  # Deprecated: use policyServer.resources.limits and
-  # policyServer.resources.requests. When it is set, this key wins.
-  limits: {} # @schema deprecated:true
-  requests: {} # @schema deprecated:true
-  # Port configuration for the policy server.
-  # These ports are used for the webhook, readiness probe, and metrics endpoints.
-  # Important when hostNetwork is enabled or when running multiple PolicyServers
-  # on the same node, as they must not conflict.
-  #
-  # Default values (if not specified):
-  # - webhookPort: 8443
-  # - readinessProbePort: 8081
-  # - metricsPort: default value defined in the controller (8080)
-  #
-  # webhookPort: 9443
-  # readinessProbePort: 9081
-  # metricsPort: 9080
-
-  # affinity configures affinity rules for the default PolicyServer.
-  # The chart merges global.affinity and this key. This key wins on a
-  # duplicate key.
-  # When hostNetwork is enabled, users should set appropriate podAntiAffinity
-  # rules here to prevent host-port conflicts between PolicyServer replicas.
-  # affinity:
-  #   podAntiAffinity:
-  #     requiredDuringSchedulingIgnoredDuringExecution:
-  #     - labelSelector:
-  #         matchLabels:
-  #           kubewarden/policy-server: default
-  #       topologyKey: kubernetes.io/hostname
-  affinity: {}
 
 # Recommended policies configuration
 recommendedPolicies:
