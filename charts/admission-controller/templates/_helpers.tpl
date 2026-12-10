@@ -510,7 +510,9 @@ Callers test the result with hasKey, so 0 and false count as set.
 The modes:
   presence: set means not null. For booleans and integers.
   string:   set means not empty.
-  map:      set means a non-empty map. The value is the new value with the
+  map:      set means a non-empty map. A null deprecated map counts as unset,
+            so the new value applies. On v1.39.0, it removed the field.
+            The value is the new value with the
             deprecated map merged on top, so the missing leaves come from the
             new key. A null leaf of the deprecated map removes the leaf.
   replace:  set means not empty. The value is the deprecated value verbatim,
