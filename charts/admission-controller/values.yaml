@@ -154,11 +154,14 @@ global:
 # chart sets it as admission-controller.common.
 common: {}
 
+# Workload blocks
 # A workload block accepts the keys of global, except imageRegistry and
 # imagePullPolicy: it sets them in image.registry and image.pullPolicy, and
 # global.imageRegistry wins over image.registry. otel works in controller
 # only. The default PolicyServer ignores the keys that the PolicyServer
 # resource has no field for, for example nodeSelector.
+
+# Controller workload
 controller:
   # The init container of the controller pod, and the pre-delete and
   # pre-upgrade Jobs, run this image too.
@@ -471,10 +474,10 @@ image: # @schema deprecated:true
   tag: "" # @schema deprecated:true
   pullPolicy: "" # @schema deprecated:true
   
-# The Helm hook Jobs that run the controller image.
+# preDeleteJob, preUpgradeJob (alias of preDeleteJob), postInstallJob workloads
+#
+# The preDeleteJob (and preUpgradeJob alias) run the controller image.
 # Both Jobs use the values of preDeleteJob, and the image of controller.
-# Their image pull secrets are the ones of controller, then the ones of
-# preDeleteJob, so that they can pull the controller image.
 preDeleteJob:
   # Deprecated: use postInstallJob.image.repository and postInstallJob.image.tag.
   # These keys set the image of the post-install Job, not of the pre-delete
@@ -571,6 +574,7 @@ mTLS:
 # Deprecated: use controller.replicas. When both are set, this key wins.
 replicas: null # @schema type:[integer, null]; deprecated:true
 
+# auditScanner workload
 auditScanner:
   enabled: true
   # Deprecated: use auditScanner.enabled. When both are set, this key wins.
@@ -683,6 +687,7 @@ installPolicyReportCRDs: null # @schema type:[boolean, null]; deprecated:true
 # it wins.
 installOpenReportsCRDs: null # @schema type:[boolean, null]; deprecated:true
 
+# policyServer workload
 # default Policy Server settings
 # The default PolicyServer takes the keys of global that its CRD supports:
 # imageRegistry, imagePullSecrets (through the controller), logLevel, labels,
