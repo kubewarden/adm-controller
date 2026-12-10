@@ -213,7 +213,9 @@ controller:
     clientCertificateSecretName: ""
 
 # skipNamespaces lists the namespaces that the audit scanner and the
-# recommended policies skip.
+# recommended policies skip. Helm replaces a list as a whole: to add
+# namespaces, use auditScanner.skipAdditionalNamespaces and
+# recommendedPolicies.skipAdditionalNamespaces.
 skipNamespaces:
   - calico-apiserver
   - calico-system
