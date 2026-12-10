@@ -71,7 +71,7 @@ tests:
         template: controller/audit-scanner.yaml
       - equal:
           path: spec.template.spec.imagePullSecrets
-          value: [{name: g-secret}, {name: old-secret}, {name: d-secret}]
+          value: [{name: g-secret}, {name: old-secret}, {name: c-secret}, {name: d-secret}]
         template: controller/pre-delete-hook.yaml
       - equal:
           path: spec.template.spec.imagePullSecrets

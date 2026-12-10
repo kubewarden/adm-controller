@@ -477,7 +477,9 @@ image: # @schema deprecated:true
   pullPolicy: "" # @schema deprecated:true
 # The Helm hook Jobs. The pre-delete and pre-upgrade Jobs run the controller
 # image in cleanup and pre-upgrade mode, so they use controller.image. Both
-# Jobs use the values of preDeleteJob. The post-install Job restarts the
+# Jobs use the values of preDeleteJob. Their image pull secrets are the ones
+# of controller, then the ones of preDeleteJob, so that they can pull the
+# controller image. The post-install Job restarts the
 # controller when the deprecated telemetry sidecar mode is active.
 preDeleteJob:
   # Deprecated: use postInstallJob.image.repository and postInstallJob.image.tag.

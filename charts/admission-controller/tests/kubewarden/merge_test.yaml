@@ -353,6 +353,8 @@ tests:
         imagePullSecrets: [controller-secret]
       auditScanner:
         imagePullSecrets: [audit-secret]
+      preDeleteJob:
+        imagePullSecrets: [pre-delete-secret]
       policyServer:
         imagePullSecrets: [policy-server-secret]
     asserts:
@@ -364,9 +366,11 @@ tests:
           path: "spec.jobTemplate.spec.template.spec.imagePullSecrets"
           value: [{name: global-secret}, {name: common-secret}, {name: common-name}, {name: legacy-secret}, {name: audit-secret}]
         template: "templates/controller/audit-scanner.yaml"
+      # The pre-delete Job runs the controller image, so it adds the controller
+      # secrets before its own.
       - equal:
           path: "spec.template.spec.imagePullSecrets"
-          value: [{name: global-secret}, {name: common-secret}, {name: common-name}, {name: legacy-secret}]
+          value: [{name: global-secret}, {name: common-secret}, {name: common-name}, {name: legacy-secret}, {name: controller-secret}, {name: pre-delete-secret}]
         template: "templates/controller/pre-delete-hook.yaml"
       - contains:
           path: "spec.template.spec.containers[0].args"

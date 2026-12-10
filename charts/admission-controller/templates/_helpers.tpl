@@ -650,16 +650,22 @@ A deprecated alias wins when it is set.
 
 {{/*
 admission-controller._pullSecrets renders the YAML list of the image pull
-secrets: global, common, the deprecated top-level imagePullSecrets, and the
-workload, in this order.
+secrets: global, common, the deprecated top-level imagePullSecrets, the
+blocks in ctx.pullSecretsFrom, and the workload, in this order.
+ctx.pullSecretsFrom is an optional list of workload blocks. A Job that runs
+the image of another block passes that block, so that it can pull the image.
 Each item is a Secret name or a map with a name key. The helper renders a
 name as a map. It skips an item with an empty or missing name.
 It keeps an item of any other type, and Kubernetes rejects it.
 */}}
 {{- define "admission-controller._pullSecrets" -}}
 {{- $l := include "admission-controller._levels" (dict "ctx" . "key" "imagePullSecrets") | fromYamlArray -}}
+{{- $from := list -}}
+{{- range $workload := .pullSecretsFrom | default list -}}
+{{- $from = concat $from ((index $.root.Values $workload | default dict).imagePullSecrets | default list) -}}
+{{- end -}}
 {{- $secrets := list -}}
-{{- range concat (index $l 0 | default list) (index $l 1 | default list) (.root.Values.imagePullSecrets | default list) (index $l 2 | default list) -}}
+{{- range concat (index $l 0 | default list) (index $l 1 | default list) (.root.Values.imagePullSecrets | default list) $from (index $l 2 | default list) -}}
 {{- if kindIs "string" . -}}
 {{- if . -}}
 {{- $secrets = append $secrets (dict "name" .) -}}
