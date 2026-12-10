@@ -358,6 +358,46 @@ cause port conflicts in host-network mode.
 {{- end -}}
 
 {{/*
+admission-controller.checkUnsupportedKeys fails the render when a value sets a
+key that the chart does not read. The message names the key to use instead.
+A workload block sets its registry and pull policy in its image map, and
+common has no registry.
+The pre-delete and pre-upgrade Jobs run the controller image, so their image
+registry and pull policy come from controller, and preDeleteJob has none.
+The PolicyServer CRD has no pull policy field.
+An empty value counts as unset.
+*/}}
+{{- define "admission-controller.checkUnsupportedKeys" -}}
+{{- $unsupported := dict -}}
+{{- $_ := set $unsupported "common.imageRegistry" "Use global.imageRegistry, or the image.registry of a workload block." -}}
+{{- range $workload := list "controller" "auditScanner" "postInstallJob" -}}
+{{- $_ := set $unsupported (printf "%s.imagePullPolicy" $workload) (printf "Use %s.image.pullPolicy." $workload) -}}
+{{- $_ := set $unsupported (printf "%s.imageRegistry" $workload) (printf "Use %s.image.registry." $workload) -}}
+{{- end -}}
+{{- $_ := set $unsupported "policyServer.imageRegistry" "Use policyServer.image.registry." -}}
+{{- $_ := set $unsupported "policyServer.imagePullPolicy" "The PolicyServer CRD has no pull policy field." -}}
+{{- $_ := set $unsupported "policyServer.image.pullPolicy" "The PolicyServer CRD has no pull policy field." -}}
+{{- $hooks := "the pre-delete and pre-upgrade Jobs run the controller image." -}}
+{{- $_ := set $unsupported "preDeleteJob.imagePullPolicy" (printf "Use controller.image.pullPolicy: %s" $hooks) -}}
+{{- $_ := set $unsupported "preDeleteJob.imageRegistry" (printf "Use controller.image.registry: %s" $hooks) -}}
+{{- $_ := set $unsupported "preDeleteJob.image.pullPolicy" (printf "Use controller.image.pullPolicy: %s" $hooks) -}}
+{{- $_ := set $unsupported "preDeleteJob.image.registry" (printf "Use controller.image.registry: %s" $hooks) -}}
+{{- range $path, $message := $unsupported -}}
+{{- $value := $.Values -}}
+{{- range $part := splitList "." $path -}}
+{{- if kindIs "map" $value -}}
+{{- $value = index $value $part -}}
+{{- else -}}
+{{- $value = index (dict) "missing" -}}
+{{- end -}}
+{{- end -}}
+{{- if not (empty $value) -}}
+{{- fail (printf "%s is not supported. %s" $path $message) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Optional CRDs.
 A deprecated key (installPolicyReportCRDs, installOpenReportsCRDs) decides
 when it is set and not null. Otherwise installOptionalCRDs decides.

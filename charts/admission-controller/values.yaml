@@ -144,7 +144,8 @@ global:
   skipNamespaces: null # @schema type:[array, null]; item:string; deprecated:true
 
 # common holds the settings for all workloads of this chart.
-# It accepts the keys of global, except imageRegistry.
+# It accepts the keys of global, except imageRegistry. The chart fails the
+# render when common sets imageRegistry.
 # A value in common wins over the same key in global.
 # A value in a workload block wins over the same key in common.
 # The chart does not read common.skipNamespaces.
@@ -482,6 +483,8 @@ image: # @schema deprecated:true
 preDeleteJob:
   # Deprecated: use postInstallJob.image.repository and postInstallJob.image.tag.
   # When both are set, this key wins.
+  # The chart fails the render when this map sets pullPolicy or registry: the
+  # pre-delete and pre-upgrade Jobs take them from controller.image.
   image: # @schema deprecated:true
     repository: "" # @schema deprecated:true
     tag: "" # @schema deprecated:true

@@ -301,6 +301,104 @@ tests:
       - notMatchRegex: {path: 'data["policyserver-default.yaml"]', pattern: "only-pre"}
         template: "templates/defaults/defaults-configmap.yaml"
 
+  # The pre-delete and pre-upgrade Jobs take their image registry and pull
+  # policy from controller.
+  - it: "should reject preDeleteJob.image.pullPolicy"
+    set:
+      preDeleteJob:
+        image:
+          pullPolicy: Never
+    asserts:
+      - failedTemplate:
+          errorPattern: '^preDeleteJob\.image\.pullPolicy is not supported\. Use controller\.image\.pullPolicy'
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject preDeleteJob.image.registry"
+    set:
+      preDeleteJob:
+        image:
+          registry: r.io
+    asserts:
+      - failedTemplate:
+          errorPattern: '^preDeleteJob\.image\.registry is not supported\. Use controller\.image\.registry'
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should accept an empty preDeleteJob.image.registry"
+    set:
+      preDeleteJob:
+        image:
+          registry: ""
+    asserts:
+      - notFailedTemplate: {}
+        template: "templates/controller/deployment.yaml"
+
+  # A workload block sets its registry and pull policy in its image map.
+  - it: "should reject controller.imagePullPolicy"
+    set: {controller: {imagePullPolicy: Never}}
+    asserts:
+      - failedTemplate: {errorPattern: '^controller\.imagePullPolicy is not supported\. Use controller\.image\.pullPolicy\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject controller.imageRegistry"
+    set: {controller: {imageRegistry: r.io}}
+    asserts:
+      - failedTemplate: {errorPattern: '^controller\.imageRegistry is not supported\. Use controller\.image\.registry\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject auditScanner.imagePullPolicy"
+    set: {auditScanner: {imagePullPolicy: Never}}
+    asserts:
+      - failedTemplate: {errorPattern: '^auditScanner\.imagePullPolicy is not supported\. Use auditScanner\.image\.pullPolicy\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject auditScanner.imageRegistry"
+    set: {auditScanner: {imageRegistry: r.io}}
+    asserts:
+      - failedTemplate: {errorPattern: '^auditScanner\.imageRegistry is not supported\. Use auditScanner\.image\.registry\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject postInstallJob.imagePullPolicy"
+    set: {postInstallJob: {imagePullPolicy: Never}}
+    asserts:
+      - failedTemplate: {errorPattern: '^postInstallJob\.imagePullPolicy is not supported\. Use postInstallJob\.image\.pullPolicy\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject postInstallJob.imageRegistry"
+    set: {postInstallJob: {imageRegistry: r.io}}
+    asserts:
+      - failedTemplate: {errorPattern: '^postInstallJob\.imageRegistry is not supported\. Use postInstallJob\.image\.registry\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject policyServer.imageRegistry"
+    set: {policyServer: {imageRegistry: r.io}}
+    asserts:
+      - failedTemplate: {errorPattern: '^policyServer\.imageRegistry is not supported\. Use policyServer\.image\.registry\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject policyServer.imagePullPolicy"
+    set: {policyServer: {imagePullPolicy: Never}}
+    asserts:
+      - failedTemplate: {errorPattern: '^policyServer\.imagePullPolicy is not supported\. The PolicyServer CRD has no pull policy field\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject policyServer.image.pullPolicy"
+    set: {policyServer: {image: {pullPolicy: Never}}}
+    asserts:
+      - failedTemplate: {errorPattern: '^policyServer\.image\.pullPolicy is not supported\. The PolicyServer CRD has no pull policy field\.'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject preDeleteJob.imagePullPolicy"
+    set: {preDeleteJob: {imagePullPolicy: Never}}
+    asserts:
+      - failedTemplate: {errorPattern: '^preDeleteJob\.imagePullPolicy is not supported\. Use controller\.image\.pullPolicy'}
+        template: "templates/controller/deployment.yaml"
+
+  - it: "should reject preDeleteJob.imageRegistry"
+    set: {preDeleteJob: {imageRegistry: r.io}}
+    asserts:
+      - failedTemplate: {errorPattern: '^preDeleteJob\.imageRegistry is not supported\. Use controller\.image\.registry'}
+        template: "templates/controller/deployment.yaml"
+
   - it: "should render the postInstallJob block on the post-install Job only"
     set:
       postInstallJob:

@@ -1,4 +1,5 @@
 {{- include "admission-controller.validateHostNetworkSidecar" . -}}
+{{- include "admission-controller.checkUnsupportedKeys" . -}}
 {{- $ctx := dict "root" $ "workload" "controller" "component" "controller" }}
 {{- $legacyTelemetry := include "admission-controller.legacyTelemetry" . }}
 {{- $otel := include "admission-controller.otelSettings" $ctx | fromYaml }}
