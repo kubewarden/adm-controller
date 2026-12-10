@@ -301,6 +301,43 @@ tests:
           pattern: 'module: reg.example.com/kubewarden/policies/allow-privilege-escalation-psp:v1.0.16'
         template: defaults/defaults-configmap.yaml
 
+  # A mirror can hold the images but not the policies.
+  - it: "defaultPoliciesRegistry keeps the policies on ghcr.io when global.imageRegistry points to a mirror"
+    set:
+      recommendedPolicies.enabled: true
+      recommendedPolicies.defaultPoliciesRegistry: ghcr.io
+      global.imageRegistry: mirror.example.com
+    asserts:
+      - matchRegexRaw:
+          pattern: 'module: registry://ghcr.io/kubewarden/policies/allow-privilege-escalation-psp:'
+        template: NOTES.txt
+      - matchRegexRaw:
+          pattern: 'module: registry://ghcr.io/kubewarden/policies/host-namespaces-psp:'
+        template: NOTES.txt
+      - matchRegexRaw:
+          pattern: 'module: registry://ghcr.io/kubewarden/policies/pod-privileged:'
+        template: NOTES.txt
+      - matchRegexRaw:
+          pattern: 'module: registry://ghcr.io/kubewarden/policies/user-group-psp:'
+        template: NOTES.txt
+      - matchRegexRaw:
+          pattern: 'module: registry://ghcr.io/kubewarden/policies/hostpaths-psp:'
+        template: NOTES.txt
+      - matchRegexRaw:
+          pattern: 'module: registry://ghcr.io/kubewarden/policies/capabilities-psp:'
+        template: NOTES.txt
+      - notMatchRegexRaw:
+          pattern: 'mirror\.example\.com'
+        template: NOTES.txt
+      - matchRegex:
+          path: data["pod-privileged.yaml"]
+          pattern: '(?m)^  module: ghcr\.io/kubewarden/policies/pod-privileged:'
+        template: defaults/defaults-configmap.yaml
+      - matchRegex:
+          path: data["policyserver-default.yaml"]
+          pattern: '(?m)^  image: mirror\.example\.com/kubewarden/adm-controller/policy-server:'
+        template: defaults/defaults-configmap.yaml
+
   # The post-install Job always runs as user and group 1000.
   - it: "postInstallJob.containerSecurityContext cannot replace the fixed user and group of the post-install Job"
     set:

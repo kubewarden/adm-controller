@@ -10,6 +10,8 @@ questions:
     description: |
       Registry for all chart images and for the recommended policies.
       Leave it empty to use the default registry of each image.
+      If this registry does not have the policies, also set the registry of
+      the recommended policies.
     group: "Global settings"
   - variable: "global.imagePullPolicy"
     type: enum
@@ -259,6 +261,18 @@ questions:
       Execution mode of the recommended policies. "protect" will reject requests,
       "monitor" will log them. Transitioning from "monitor" to "protect" is
       allowed, but not from "protect" to "monitor".
+    group: "Recommended Policies"
+  - variable: "recommendedPolicies.defaultPoliciesRegistry"
+    type: string
+    default: ""
+    required: false
+    show_if: recommendedPolicies.enabled=true
+    label: Registry of the recommended policies
+    description: |
+      Registry of the recommended policies. It replaces the container image
+      registry for the policies only. If the container image registry does not
+      have the policies, set this value, for example to ghcr.io.
+      Leave it empty to use the container image registry, then ghcr.io.
     group: "Recommended Policies"
   - variable: "recommendedPolicies.skipAdditionalNamespaces"
     type: array[string]

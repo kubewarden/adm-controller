@@ -18,6 +18,8 @@ namespaceOverride: ""
 global:
   # Registry for all chart images and for the recommended policies.
   # If you set it, it replaces the image.registry of every workload block.
+  # If this registry does not have the policies, also set
+  # recommendedPolicies.defaultPoliciesRegistry, for example to ghcr.io.
   imageRegistry: ""
   # Secrets that the kubelet uses to pull the chart images.
   # Each item is a Secret name or a map with a name key,
@@ -848,11 +850,12 @@ policyServer:
 # Recommended policies configuration
 recommendedPolicies:
   enabled: false
-  # Used to define the registry where the Kubewarden policies are mirrored.
-  # This can be useful if the registry used to mirror container images does
-  # not support OCI artifacts.
-  # If this field is not defined, global.imageRegistry is used, or ghcr.io
-  # when global.imageRegistry is empty.
+  # Registry of the recommended policies. It replaces global.imageRegistry
+  # for the policies only.
+  # If global.imageRegistry points to a registry that does not have the
+  # policies, set this value. For example, set ghcr.io to keep the policies
+  # on ghcr.io and the images on the mirror.
+  # If it is empty, the chart uses global.imageRegistry, then ghcr.io.
   defaultPoliciesRegistry: ""
   # Additional namespaces that recommended policies will not apply to:
   skipAdditionalNamespaces: []
