@@ -35,6 +35,11 @@ namespaceOverride: ""
 #   preDeleteJob.image (deprecated) uses the image of the post-install Job.
 # - The policyServer workload, for the default PolicyServer,ignores the keys
 #   that the PolicyServer resource has no field for, for example nodeSelector.
+# - enabled, replicas, resources, podSecurityContext, containerSecurityContext,
+#   and podDisruptionBudget exist only in the workload blocks. global and
+#   common ignore them. For these keys, null does not use the next level. For
+#   example, controller.podSecurityContext: null removes the field. For the
+#   other keys, null uses the next level.
 global:
   # Registry for all chart images and for the recommended policies.
   # If you set it, it replaces the image.registry of every workload block.
