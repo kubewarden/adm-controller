@@ -10,11 +10,17 @@ fullnameOverride: ""
 # Leave empty to use the release namespace.
 namespaceOverride: ""
 
-# Most settings exist at three levels, and the most specific level wins:
-# - global: all workloads. A parent chart shares global with its subcharts.
+# Most settings exist at three levels, and the most specific level has
+# precedence:
+# - global: all workloads. It has the least precedence.
+#   Useful for blanket settings. Also useful for a parent chart of this one, to
+#   share these keys between several charts.
 # - common: all workloads of this chart. It wins over global.
-# - A workload block wins over common and global. The workload blocks are
-#   controller, auditScanner, policyServer, preDeleteJob, and postInstallJob.
+#   Useful for configuring workloads of only this chart, if this chart is part
+#   of a parent chart.
+# - workload block: It wins over common and global.
+#   The workload blocks are controller, auditScanner, policyServer,
+#   preDeleteJob, and postInstallJob.
 # An empty value uses the next level. Maps merge, and the most specific level
 # wins on the same key. The lists imagePullSecrets, extraEnv, extraVolumes,
 # and extraVolumeMounts add the items of all levels. The other lists, for
