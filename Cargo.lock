@@ -3827,12 +3827,11 @@ dependencies = [
 
 [[package]]
 name = "kubewarden-policy-sdk"
-version = "0.18.1"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2870a98a38d90a76e57c6e708ca1439c27d862fe17fe83a32ae4d50b4df12369"
+checksum = "fd0bed5abdb2715cf418ecee83eb3d91595c3108e627d1bd525f284cd606b9ce"
 dependencies = [
  "cfg-if",
- "chrono",
  "hex",
  "k8s-openapi",
  "k8s-openapi-derive",
