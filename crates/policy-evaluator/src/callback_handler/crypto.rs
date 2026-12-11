@@ -42,8 +42,6 @@ pub fn verify_certificate(
     // verify validity
     let verification_time = match &req.not_after {
         Some(not_after_str) => {
-            // picky - the library we used earlier - deals with UTCTime as defined in:
-            //   https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5.1
             let not_after = OffsetDateTime::parse(not_after_str, &Rfc3339)
                 .map_err(|_| anyhow!("Timestamp not_after is not in RFC3339 format"))?;
             let seconds = u64::try_from(not_after.unix_timestamp())
