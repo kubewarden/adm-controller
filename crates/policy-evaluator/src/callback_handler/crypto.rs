@@ -4,6 +4,7 @@ use kubewarden_policy_sdk::host_capabilities::{
     crypto_v1::{CertificateVerificationRequest, CertificateVerificationResponse},
 };
 use pki_types::{CertificateDer, TrustAnchor, UnixTime, pem::PemObject};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use webpki::{EndEntityCert, Error};
 
 use crate::callback_handler::cache_return::Return;
@@ -41,22 +42,13 @@ pub fn verify_certificate(
     // verify validity
     let verification_time = match &req.not_after {
         Some(not_after_str) => {
-            // picky - the library we used earlier - deals with UTCTime as defined in:
-            //   https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5.1
-            //
-            // Convert RFC 3339 not_after string from the request to chrono's
-            // DateTime<Utc>, to ensure Zulu:
-            let not_after_utc = chrono::DateTime::parse_from_rfc3339(not_after_str)
-                .map_err(|_| anyhow!("Timestamp not_after is not in RFC3339 format"))?
-                .to_utc();
-            UnixTime::since_unix_epoch(std::time::Duration::from_secs(
-                not_after_utc.timestamp() as u64
-            ))
+            let not_after = OffsetDateTime::parse(not_after_str, &Rfc3339)
+                .map_err(|_| anyhow!("Timestamp not_after is not in RFC3339 format"))?;
+            let seconds = u64::try_from(not_after.unix_timestamp())
+                .map_err(|_| anyhow!("Timestamp not_after is before the Unix epoch"))?;
+            UnixTime::since_unix_epoch(std::time::Duration::from_secs(seconds))
         }
-        None => {
-            let now = std::time::Duration::from_secs(chrono::Utc::now().timestamp() as u64);
-            UnixTime::since_unix_epoch(now)
-        }
+        None => UnixTime::now(),
     };
 
     verify_cert_chain(req.cert_chain, end_entity_certificate, verification_time)
@@ -177,7 +169,6 @@ impl KeyUsageAlwaysValid {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use kubewarden_policy_sdk::host_capabilities::{
         crypto::{Certificate, CertificateEncoding},
         crypto_v1::CertificateVerificationRequest,
@@ -187,7 +178,7 @@ mod tests {
         CertificateParams, CertifiedKey, ExtendedKeyUsagePurpose, Issuer, KeyPair, KeyUsagePurpose,
     };
     use rstest::rstest;
-    use time::{Duration, OffsetDateTime};
+    use time::Duration;
 
     use super::*;
 
@@ -579,8 +570,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn certificate_malformed_not_after() {
+    #[rstest]
+    #[case::malformed("malformed", "Timestamp not_after is not in RFC3339 format")]
+    #[case::before_unix_epoch(
+        "1969-12-31T23:59:59Z",
+        "Timestamp not_after is before the Unix epoch"
+    )]
+    fn certificate_invalid_not_after(#[case] not_after: &str, #[case] error_msg: &str) {
         let root_ca_spec = CertificateGenerationSpec {
             subject_alt_names: &["root.kubewarden.io"],
             not_before: *TWO_YEARS_AGO,
@@ -602,12 +598,62 @@ mod tests {
         let req = CertificateVerificationRequest {
             cert: end_entity_cert,
             cert_chain: Some(cert_chain),
-            not_after: Some("malformed".to_string()),
+            not_after: Some(not_after.to_owned()),
         };
 
         assert_eq!(
-            verify_certificate(req).err().unwrap().to_string(),
-            "Timestamp not_after is not in RFC3339 format"
+            verify_certificate(req)
+                .expect_err("not_after is invalid")
+                .to_string(),
+            error_msg
+        );
+    }
+
+    // The wall-clock time of each not_after is on the other side of the
+    // expiration of the certificate. Thus the result is correct only if the
+    // offset is applied.
+    #[rstest]
+    #[case::before_expiration_with_positive_offset(-Duration::hours(1), 2, None)]
+    #[case::after_expiration_with_negative_offset(
+        Duration::hours(1),
+        -2,
+        Some(CERTIFICATE_USED_AFTER_EXPIRATION)
+    )]
+    fn certificate_not_after_with_offset(
+        #[case] delta_from_expiration: Duration,
+        #[case] offset_hours: i8,
+        #[case] error_msg: Option<&str>,
+    ) {
+        let root_ca_spec = CertificateGenerationSpec {
+            subject_alt_names: &["root.kubewarden.io"],
+            not_before: *TWO_YEARS_AGO,
+            not_after: *TWO_YEARS_IN_FUTURE,
+        };
+        let end_entity_spec = CertificateGenerationSpec {
+            subject_alt_names: &["endentity.kubewarden.io"],
+            not_before: *TEN_DAYS_AGO,
+            not_after: *TEN_DAYS_IN_FUTURE,
+        };
+        let offset = time::UtcOffset::from_hms(offset_hours, 0, 0).expect("offset is in range");
+        let not_after = (*TEN_DAYS_IN_FUTURE + delta_from_expiration)
+            .to_offset(offset)
+            .format(&Rfc3339)
+            .expect("the time can be formatted as RFC 3339");
+
+        let (end_entity_cert, cert_chain) =
+            generate_certificate_chain(root_ca_spec, None, end_entity_spec);
+        let req = CertificateVerificationRequest {
+            cert: end_entity_cert,
+            cert_chain: Some(cert_chain),
+            not_after: Some(not_after),
+        };
+
+        assert_eq!(
+            verify_certificate(req).expect("not_after is valid").value,
+            CertificateVerificationResponse {
+                trusted: error_msg.is_none(),
+                reason: error_msg.unwrap_or_default().to_owned(),
+            }
         );
     }
 
@@ -691,7 +737,11 @@ mod tests {
         let req = CertificateVerificationRequest {
             cert: end_entity_cert,
             cert_chain: Some(cert_chain),
-            not_after: Some(Utc::now().to_rfc3339()),
+            not_after: Some(
+                OffsetDateTime::now_utc()
+                    .format(&Rfc3339)
+                    .expect("the current time can be formatted as RFC 3339"),
+            ),
         };
 
         match error_msg {

@@ -788,15 +788,15 @@ dependencies = [
  "anyhow",
  "assert-json-diff",
  "base64 0.23.1",
- "chrono",
- "chrono-tz",
  "clap",
  "gtmpl",
  "gtmpl_value",
  "itertools 0.15.0",
+ "jiff 1.1.0",
  "json-patch 5.0.0",
  "lazy_static",
  "regex",
+ "rstest",
  "semver",
  "serde_json",
  "thiserror 2.0.21",
@@ -3476,6 +3476,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core 1.1.0",
  "jiff-static 1.1.0",
+ "jiff-tzdb 1.0.0",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
@@ -3826,12 +3827,11 @@ dependencies = [
 
 [[package]]
 name = "kubewarden-policy-sdk"
-version = "0.18.1"
+version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2870a98a38d90a76e57c6e708ca1439c27d862fe17fe83a32ae4d50b4df12369"
+checksum = "fd0bed5abdb2715cf418ecee83eb3d91595c3108e627d1bd525f284cd606b9ce"
 dependencies = [
  "cfg-if",
- "chrono",
  "hex",
  "k8s-openapi",
  "k8s-openapi-derive",
@@ -5180,7 +5180,6 @@ dependencies = [
  "base64 0.23.1",
  "burrego",
  "bytes",
- "chrono",
  "dns-lookup",
  "email_address",
  "ferricel-core",

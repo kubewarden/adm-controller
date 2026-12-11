@@ -16,7 +16,6 @@ async-trait = "0.1"
 base64 = { workspace = true }
 burrego = { path = "../burrego" }
 bytes = "1"
-chrono = { version = "0.4", default-features = false }
 dns-lookup = "4.0"
 email_address = { version = "0.2", features = ["serde"] }
 ferricel-core = { workspace = true }
