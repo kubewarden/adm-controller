@@ -19,6 +19,22 @@ namespaceOverride: ""
 # wins on the same key. Lists of named items, for example imagePullSecrets or
 # extraEnv, add the items of all levels. Other lists, for example
 # tolerations, use the most specific list that is not empty.
+#
+# Exceptions:
+# - global.imageRegistry wins over <workload>.image.registry. This is an
+#   inversion of the precedence, so one can easily configure the registry for
+#   all images.
+# - common does not accept imageRegistry, use global.imageRegistry.
+# - if you want to set imageRegistry and imagePullPolicy for a specific workload
+#   block, they are under <workload>.image.*: <workload>.image.registry and
+#   <workload>.image.pullPolicy.
+# - common does not accept skipNamespaces.
+# - In the workload blocks, otel works in controller only.
+# - The PreDeleteJob (used to configure the pre-delete and pre-upgrade Jobs)
+#   run the controller image, so they take their image from controller.image.
+#   preDeleteJob.image (deprecated) uses the image of the post-install Job.
+# - The policyServer workload, for the default PolicyServer,ignores the keys
+#   that the PolicyServer resource has no field for, for example nodeSelector.
 global:
   # Registry for all chart images and for the recommended policies.
   # If you set it, it replaces the image.registry of every workload block.
@@ -149,23 +165,14 @@ global:
   # An empty list skips no namespace.
   skipNamespaces: null # @schema type:[array, null]; item:string; deprecated:true
 
-# common accepts the keys of global, except imageRegistry (the render fails)
-# and skipNamespaces. Use it when another chart installs this chart: that
-# chart sets it as admission-controller.common.
+# common accepts the keys of global. Use it when another chart installs this
+# chart: that chart sets it as admission-controller.common.
+# The rules and the exceptions are above global.
 common: {}
 
 # Workload blocks
 # A workload block accepts the keys of global and common, and it wins over
-# them, with these exceptions:
-# - imageRegistry and imagePullPolicy: a workload block sets them in
-#   <workload>.image.registry and <workload>.image.pullPolicy.
-# - global.imageRegistry wins over <workload>.image.registry.
-# - otel works in controller only.
-# - The pre-delete and pre-upgrade Jobs (preDeleteJob) run the controller
-#   image, so they take their image from controller.image.
-#   preDeleteJob.image (deprecated) uses the image of the post-install Job.
-# - The default PolicyServer ignores the keys that the PolicyServer resource
-#   has no field for, for example nodeSelector.
+# them. The rules and the exceptions are above global.
 
 # Controller workload
 controller:
