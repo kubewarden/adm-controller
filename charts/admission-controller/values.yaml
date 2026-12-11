@@ -16,9 +16,9 @@ namespaceOverride: ""
 # - A workload block wins over common and global. The workload blocks are
 #   controller, auditScanner, policyServer, preDeleteJob, and postInstallJob.
 # An empty value uses the next level. Maps merge, and the most specific level
-# wins on the same key. Lists of named items, for example imagePullSecrets or
-# extraEnv, add the items of all levels. Other lists, for example
-# tolerations, use the most specific list that is not empty.
+# wins on the same key. The lists imagePullSecrets, extraEnv, extraVolumes,
+# and extraVolumeMounts add the items of all levels. The other lists, for
+# example tolerations, use the most specific list that is not empty.
 #
 # Exceptions:
 # - global.imageRegistry wins over <workload>.image.registry. This is an
@@ -28,7 +28,8 @@ namespaceOverride: ""
 # - if you want to set imageRegistry and imagePullPolicy for a specific workload
 #   block, they are under <workload>.image.*: <workload>.image.registry and
 #   <workload>.image.pullPolicy.
-# - common does not accept skipNamespaces.
+# - skipNamespaces: the chart reads the top-level skipNamespaces, and the
+#   deprecated global.skipNamespaces. common and the workload blocks ignore it.
 # - In the workload blocks, otel works in controller only.
 # - The PreDeleteJob (used to configure the pre-delete and pre-upgrade Jobs)
 #   run the controller image, so they take their image from controller.image.
