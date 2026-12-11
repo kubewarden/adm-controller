@@ -454,11 +454,11 @@ policyServer:
   #           kubewarden/policy-server: default
   #       topologyKey: kubernetes.io/hostname
   affinity: {}
-  
-# preDeleteJob, preUpgradeJob (alias of preDeleteJob), postInstallJob workloads
+
+# preDeleteJob and postInstallJob workloads
 #
-# The preDeleteJob (and preUpgradeJob alias) run the controller image.
-# Both Jobs use the values of preDeleteJob, and the image of controller.
+# The pre-delete and pre-upgrade Jobs share the preDeleteJob settings. Both
+# Jobs run the controller image, so they take their image from controller.image.
 preDeleteJob:
   # Deprecated: use postInstallJob.image.repository and postInstallJob.image.tag.
   # These keys set the image of the post-install Job, not of the pre-delete
