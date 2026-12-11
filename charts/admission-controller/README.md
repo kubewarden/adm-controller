@@ -116,9 +116,10 @@ controller:
   logLevel: debug
 ```
 
-No security contexts, for example on OpenShift, where the security context
-constraints set them. The default PolicyServer has no security context by
-default. Add `postInstallJob` only if you use the telemetry sidecar mode:
+Remove the chart-provided security contexts, for example on OpenShift,
+where security context constraints supply them. PolicyServer pods still
+receive the controller's default security contexts when none are specified.
+Add `postInstallJob` only if you use the telemetry sidecar mode:
 
 ```yaml
 controller:
