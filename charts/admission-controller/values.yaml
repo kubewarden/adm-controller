@@ -10,7 +10,7 @@ fullnameOverride: ""
 # Leave empty to use the release namespace.
 namespaceOverride: ""
 
-# Setting levels
+# Settings levels
 #
 # Most settings exist at three levels, and the most specific level has
 # precedence:
@@ -30,19 +30,19 @@ namespaceOverride: ""
 #
 # Exceptions:
 # - global.imageRegistry wins over <workload>.image.registry. This is an
-#   inversion of the precedence, so one can easily configure the registry for
-#   all images.
+#   inversion of the precedence, so one can configure the registry for all
+#   images.
 # - common does not accept imageRegistry, use global.imageRegistry.
-# - if you want to set imageRegistry and imagePullPolicy for a specific workload
+# - If you want to set imageRegistry and imagePullPolicy for a specific workload
 #   block, they are under <workload>.image.*: <workload>.image.registry and
 #   <workload>.image.pullPolicy.
 # - skipNamespaces: the chart reads the top-level skipNamespaces, and the
 #   deprecated global.skipNamespaces. common and the workload blocks ignore it.
 # - In the workload blocks, otel works in controller only.
-# - The PreDeleteJob (used to configure the pre-delete and pre-upgrade Jobs)
-#   run the controller image, so they take their image from controller.image.
+# - The pre-delete and pre-upgrade Jobs (preDeleteJob) run the controller
+#   image, so they take their image from controller.image.
 #   preDeleteJob.image (deprecated) uses the image of the post-install Job.
-# - The policyServer workload, for the default PolicyServer,ignores the keys
+# - The policyServer workload, for the default PolicyServer, ignores the keys
 #   that the PolicyServer resource has no field for, for example nodeSelector.
 # - enabled, replicas, resources, podSecurityContext, containerSecurityContext,
 #   and podDisruptionBudget exist only in the workload blocks. global and
