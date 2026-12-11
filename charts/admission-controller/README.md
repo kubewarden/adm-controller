@@ -62,7 +62,7 @@ The chart can deploy a default Policy Server and recommended policies:
 ```yaml
 policyServer:
   enabled: true
-  replicaCount: 1
+  replicas: 1
   # ... (see values.yaml for full options)
 
 recommendedPolicies:
@@ -75,6 +75,75 @@ recommendedPolicies:
 These resources are owned and reconciled by the controller. Manual
 changes are reverted on the next reconciliation. Setting `enabled`
 to `false` removes all managed resources.
+
+### Examples
+
+The comments above `global`, `common`, and `controller` in `values.yaml`
+explain where each key can go, and which value wins.
+
+A private registry for all images, with a pull secret:
+
+```yaml
+global:
+  imageRegistry: registry.example.com
+  imagePullSecrets: [my-registry-secret]
+```
+
+All pods on infra nodes, and the PolicyServer pods also in zone `a`. The
+PolicyServer ignores `nodeSelector`, so its affinity must repeat the infra
+label:
+
+```yaml
+global:
+  nodeSelector:
+    node-role.example.com/infra: "true"
+policyServer:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - {key: node-role.example.com/infra, operator: In, values: ["true"]}
+              - {key: zone, operator: In, values: [a]}
+```
+
+Debug logs for the controller only:
+
+```yaml
+global:
+  logLevel: info
+controller:
+  logLevel: debug
+```
+
+Remove the chart-provided security contexts, for example on OpenShift,
+where security context constraints supply them. PolicyServer pods still
+receive the controller's default security contexts when none are specified.
+Add `postInstallJob` only if you use the telemetry sidecar mode:
+
+```yaml
+controller:
+  podSecurityContext: null
+  containerSecurityContext: null
+auditScanner:
+  podSecurityContext: null
+  containerSecurityContext: null
+preDeleteJob:
+  podSecurityContext: null
+  containerSecurityContext: null
+```
+
+Metrics and traces to an OpenTelemetry collector with TLS. The endpoint
+alone turns on metrics and traces for the controller and every PolicyServer.
+Do not set `telemetry.metrics` or `telemetry.tracing`: they turn on the
+deprecated `telemetry` block, and then the chart ignores `otel`:
+
+```yaml
+global:
+  otel:
+    endpoint: https://otel-collector.monitoring:4317
+    caSecretName: otel-ca
+```
 
 ### Resources that namespaced policies can target
 
