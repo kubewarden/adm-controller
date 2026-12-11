@@ -10,6 +10,8 @@ fullnameOverride: ""
 # Leave empty to use the release namespace.
 namespaceOverride: ""
 
+# Setting levels
+#
 # Most settings exist at three levels, and the most specific level has
 # precedence:
 # - global: all workloads. It has the least precedence.
@@ -47,6 +49,11 @@ namespaceOverride: ""
 #   common ignore them. For these keys, null does not use the next level. For
 #   example, controller.podSecurityContext: null removes the field. For the
 #   other keys, null uses the next level.
+
+# global settings
+#
+# Useful for blanket settings.
+# See "Settings levels" explanation above for rules and exceptions.
 global:
   # Registry for all chart images and for the recommended policies.
   # If you set it, it replaces the image.registry of every workload block.
@@ -177,16 +184,20 @@ global:
   # An empty list skips no namespace.
   skipNamespaces: null # @schema type:[array, null]; item:string; deprecated:true
 
-# common accepts the keys of global. Use it when another chart installs this
+# common settings
+#
+# Accepts the keys of global. Use it when another chart installs this
 # chart: that chart sets it as admission-controller.common.
-# The rules and the exceptions are above global.
+# See "Settings levels" explanation above for rules and exceptions.
 common: {}
 
 # Workload blocks
+#
 # A workload block accepts the keys of global and common, and it wins over
-# them. The rules and the exceptions are above global.
+# them. See "Settings levels" explanation above for rules and exceptions.
 
 # Controller workload
+#
 controller:
   # The init container of the controller pod, and the pre-delete and
   # pre-upgrade Jobs, run this image too.
@@ -243,6 +254,7 @@ controller:
     clientCertificateSecretName: ""
 
 # auditScanner workload
+#
 auditScanner:
   enabled: true
   # Deprecated: use auditScanner.enabled. When both are set, this key wins.
@@ -315,6 +327,7 @@ auditScanner:
         - ALL
 
 # policyServer workload
+#
 # default Policy Server settings
 # The default PolicyServer takes the keys of global that its CRD supports:
 # imageRegistry, imagePullSecrets (through the controller), logLevel, labels,
@@ -535,6 +548,10 @@ postInstallJob:
     capabilities:
       drop:
         - ALL
+        
+#
+# End of workload blocks values
+#
 
 # skipNamespaces lists the namespaces that the audit scanner and the
 # recommended policies skip. Helm replaces a list as a whole: to add
