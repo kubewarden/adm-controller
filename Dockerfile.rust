@@ -21,7 +21,7 @@
 # the selected target needs.
 
 # The toolchain and the sources, common to both binaries.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS base
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS base
 
 # provided by docker buildkit
 ARG TARGETARCH
@@ -136,7 +136,7 @@ RUN readelf -lW /policy-server > /tmp/elf && readelf -dW /policy-server >> /tmp/
     fi
 
 # Create minimal user configuration
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS cfg
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS cfg
 
 RUN echo "policy-server:x:65533:65533::/tmp:/sbin/nologin" >> /etc/passwd && \
     echo "policy-server:x:65533:policy-server" >> /etc/group
