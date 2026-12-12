@@ -37,7 +37,7 @@ jobs:
         run: cargo install --locked --version 0.13.9 cargo-edit
 
       - name: Install Updatecli in the runner
-        uses: updatecli/updatecli-action@8aa7bec31d6463e47c947f06c6b1df7dba276e07 # v3.11.0
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
 
       - name: Install helm
         # Helm and helm plugins installation required by the updatecli release action
