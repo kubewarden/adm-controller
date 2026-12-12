@@ -31,7 +31,7 @@ ARG TARGETARCH
 # downloads the crate from there. A bare version is a range for cargo, so the
 # versioning is semver: a range would hide the patch releases from Renovate.
 # renovate: datasource=crate depName=cargo-auditable versioning=semver
-ARG CARGO_AUDITABLE_VERSION=0.7.7
+ARG CARGO_AUDITABLE_VERSION=0.7.8
 
 # Install build dependencies for Rust and C libraries. rustup comes from the
 # Alpine package repository, whose packages are signed.

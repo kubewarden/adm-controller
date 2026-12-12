@@ -165,9 +165,9 @@ jobs:
           rm cargo-auditable.tar.xz
         env:
           # renovate: datasource=github-release-attachments depName=rust-secure-code/cargo-auditable
-          AUDITABLE_VERSION: "v0.7.7"
-          # renovate: datasource=github-release-attachments depName=rust-secure-code/cargo-auditable digestVersion=v0.7.7
-          AUDITABLE_CHECKSUM: "a66ad6392861ca1abfe0b02b522622d91edf63e5d7b60f4d3088b5c23d240c72"
+          AUDITABLE_VERSION: "v0.7.8"
+          # renovate: datasource=github-release-attachments depName=rust-secure-code/cargo-auditable digestVersion=v0.7.8
+          AUDITABLE_CHECKSUM: "1bbebe331e6e3f97e9dbfdf9394b2604c725b80aafa66c5c991b89478f92f3c7"
 
       - name: Build kwctl (macos)
         if: runner.os == 'macOS'
@@ -195,9 +195,9 @@ jobs:
           rm cargo-auditable.zip
         env:
           # renovate: datasource=github-release-attachments depName=rust-secure-code/cargo-auditable
-          AUDITABLE_VERSION: "v0.7.7"
-          # renovate: datasource=github-release-attachments depName=rust-secure-code/cargo-auditable digestVersion=v0.7.7
-          AUDITABLE_CHECKSUM: "717ba2d3ed7997c501e9987ee7c94bebf9d7219b18b185a03009420ec7029c7d"
+          AUDITABLE_VERSION: "v0.7.8"
+          # renovate: datasource=github-release-attachments depName=rust-secure-code/cargo-auditable digestVersion=v0.7.8
+          AUDITABLE_CHECKSUM: "c6c104a0f9d9ca84d907eff894a07ac8d21072fd30b243b989849548da46904f"
 
       - name: Build kwctl (windows)
         if: runner.os == 'Windows'
