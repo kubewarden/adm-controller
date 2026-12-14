@@ -1,6 +1,6 @@
 module github.com/kubewarden/adm-controller
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/opencontainers/runc => github.com/opencontainers/runc v1.5.2
 
