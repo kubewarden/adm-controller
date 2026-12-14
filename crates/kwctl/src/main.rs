@@ -7,6 +7,10 @@ use clap::ArgMatches;
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use policy_evaluator::policy_fetcher::{PullDestination, registry::Registry, store::DEFAULT_ROOT};
+// kwctl depends on reqwest only to enable its `rustls-tls-native-roots` feature for
+// every transitive dependency. This import marks it as used, so that the
+// `cargo::unused_dependencies` lint stays active for the other dependencies.
+use reqwest as _;
 use rustls::crypto::aws_lc_rs::default_provider;
 use tracing::{debug, info};
 use tracing_subscriber::{
