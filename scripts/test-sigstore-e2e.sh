@@ -46,11 +46,11 @@ NC='\033[0m'
 
 # ── Versions ──────────────────────────────────────────────────────────────────
 # renovate: datasource=github-release-attachments depName=sigstore/scaffolding
-SCAFFOLDING_VERSION=v0.7.41
-# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.41
+SCAFFOLDING_VERSION=v0.7.42
+# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.42
 SETUP_KIND_SHA256=f59871b1704a97f8319552954b4bc721e68f7f7475f734cf2fc1a9f0ba89236e
-# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.41
-SETUP_SCAFFOLDING_SHA256=5c91afe8858c18aa788ebaf6a9f3e832e189011249ee5938b7b63ffb3232ddca
+# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.42
+SETUP_SCAFFOLDING_SHA256=c1f7ecc8d45e946a78a0ce45079bacb27db9c9f3bcd0618476eed255fbd5d874
 
 # ── Image references ──────────────────────────────────────────────────────────
 SOURCE_POLICY_IMAGE=ghcr.io/kubewarden/tests/pod-privileged:v0.2.5
