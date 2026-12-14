@@ -137,7 +137,7 @@ spec:
           - name: KUBEWARDEN_POLICY_SERVER_SERVICES_METRICS_PORT
             value: "{{ .Values.telemetry.sidecar.metrics.port | default 8080 }}"
           - name: OTEL_EXPORTER_OTLP_ENDPOINT
-            value: "https://localhost:4317"
+            value: "http://localhost:4317"
           - name: OTEL_EXPORTER_OTLP_INSECURE
             value: "true"
         {{- end }}
