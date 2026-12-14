@@ -15,7 +15,7 @@ pub mod metrics;
 pub mod profiling;
 pub mod tracing;
 
-use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{fs, mem::DropGuard, net::SocketAddr, path::PathBuf, sync::Arc};
 
 use ::tracing::{Level, debug, info, trace, warn};
 use anyhow::{Result, anyhow};
@@ -76,22 +76,6 @@ pub struct PolicyServer {
     /// Dropping it before that aborts the watch task.
     cert_watcher: Option<task::AbortOnDrop<anyhow::Error>>,
     readiness_probe_addr: SocketAddr,
-}
-
-/// Closes every accepted connection of both servers when dropped, by sending each a hard
-/// shutdown signal. `run` keeps one of these alive for as long as it waits on the servers,
-/// so a connection accepted before that point does not keep running in its own task after
-/// `run` stops waiting.
-struct ServerShutdownGuard {
-    api: axum_server::Handle<SocketAddr>,
-    readiness: axum_server::Handle<SocketAddr>,
-}
-
-impl Drop for ServerShutdownGuard {
-    fn drop(&mut self) {
-        self.api.shutdown();
-        self.readiness.shutdown();
-    }
 }
 
 impl PolicyServer {
@@ -318,10 +302,13 @@ impl PolicyServer {
         // them, for any reason: one of the two servers failing, the certificate watch
         // stopping, or the caller cancelling `run` itself. Without this, a connection
         // accepted before that point keeps its own task running, unseen.
-        let _shutdown_guard = ServerShutdownGuard {
-            api: api_handle.clone(),
-            readiness: readiness_handle.clone(),
-        };
+        let _shutdown_guard = DropGuard::new(
+            (api_handle.clone(), readiness_handle.clone()),
+            |(api, readiness)| {
+                api.shutdown();
+                readiness.shutdown();
+            },
+        );
 
         let api_server = async {
             if let Some(tls_config) = self.tls_config {

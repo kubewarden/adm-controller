@@ -364,7 +364,7 @@ impl Registry {
 }
 
 pub(crate) fn build_fully_resolved_reference(url: &str) -> RegistryResult<Reference> {
-    let image = url.strip_prefix("registry://").unwrap_or(url);
+    let image = url.trim_prefix("registry://");
     Ok(Reference::try_from(image)?)
 }
 

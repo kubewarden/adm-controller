@@ -195,7 +195,7 @@ async fn namespace_scenario(handle: Handle<Request<Body>, Response<Body>>) {
                 && path.starts_with("/api/v1/namespaces/")
                 && !path.ends_with('/')
             {
-                let namespace_name = path.trim_start_matches("/api/v1/namespaces/").to_owned();
+                let namespace_name = path.trim_prefix("/api/v1/namespaces/").to_owned();
                 let ns = serde_json::json!({
                     "apiVersion": "v1",
                     "kind": "Namespace",
@@ -271,7 +271,7 @@ async fn params_scenario(handle: Handle<Request<Body>, Response<Body>>) {
                 // ConfigMap fetch for params, e.g. /api/v1/namespaces/default/configmaps/replica-limit
                 let name = path.rsplit('/').next().unwrap_or("unknown");
                 let ns = path
-                    .trim_start_matches("/api/v1/namespaces/")
+                    .trim_prefix("/api/v1/namespaces/")
                     .split('/')
                     .next()
                     .unwrap_or("default");
@@ -288,7 +288,7 @@ async fn params_scenario(handle: Handle<Request<Body>, Response<Body>>) {
                 && !path.ends_with('/')
                 && !path.contains("/configmaps/")
             {
-                let namespace_name = path.trim_start_matches("/api/v1/namespaces/").to_owned();
+                let namespace_name = path.trim_prefix("/api/v1/namespaces/").to_owned();
                 let ns = serde_json::json!({
                     "apiVersion": "v1",
                     "kind": "Namespace",

@@ -124,10 +124,7 @@ impl Verifier {
         policy: &Policy,
         verified_manifest_digest: &str,
     ) -> VerifyResult<()> {
-        let image_name = match policy.uri.strip_prefix("registry://") {
-            None => policy.uri.as_str(),
-            Some(url) => url,
-        };
+        let image_name = policy.uri.trim_prefix("registry://");
         if let Err(e) = Reference::try_from(image_name) {
             return Err(VerifyError::InvalidOCIImageReferenceError(e));
         }

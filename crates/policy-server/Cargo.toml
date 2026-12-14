@@ -60,7 +60,12 @@ tokio = { workspace = true }
 tower-http = { version = "0.7.0", features = ["trace"] }
 tracing = { workspace = true }
 tracing-opentelemetry = "0.34.0"
-tracing-subscriber = { version = "0.3", features = ["ansi", "fmt", "json"] }
+tracing-subscriber = { version = "0.3", features = [
+  "ansi",
+  "env-filter",
+  "fmt",
+  "json",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 inotify      = "0.11"

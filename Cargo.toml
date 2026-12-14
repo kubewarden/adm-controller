@@ -32,7 +32,7 @@ tempfile = "3"
 thiserror = "2.0"
 tokio = { version = "^1", features = ["full"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["fmt"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = { version = "2.5", features = ["serde"] }
 # We need to disable the default features here to be able to provide a specific
 # set of features for kwctl on macOS x86_64

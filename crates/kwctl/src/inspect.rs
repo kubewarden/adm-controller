@@ -149,9 +149,7 @@ impl MetadataPrinter {
     }
 
     fn annotation_to_row_key(&self, text: &str) -> String {
-        let mut out = String::from(text);
-        out.push(':');
-        String::from(out.trim_start_matches("io.kubewarden.policy."))
+        format!("{}:", text.trim_prefix("io.kubewarden.policy."))
     }
 
     fn print_metadata_generic_info(&self, metadata: &Metadata) -> Result<()> {
