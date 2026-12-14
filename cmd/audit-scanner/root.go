@@ -166,6 +166,7 @@ There will be a ClusterPolicyReport with results for cluster-wide resources.`,
 
 	rootCmd.Flags().StringP("namespace", "n", "", "namespace to be evaluated")
 	rootCmd.Flags().BoolP("cluster", "c", false, "scan cluster wide resources")
+	rootCmd.MarkFlagsMutuallyExclusive("namespace", "cluster")
 	rootCmd.Flags().StringP("kubewarden-namespace", "k", defaultKubewardenNamespace, "namespace where the Kubewarden components (e.g. PolicyServer) are installed (required)")
 	rootCmd.Flags().StringP("policy-server-url", "u", "", "URI to the PolicyServers the Audit Scanner will query. Example: https://localhost:3000. Useful for out-of-cluster debugging")
 	rootCmd.Flags().StringVarP(&level, "loglevel", "l", "", fmt.Sprintf("level of the logs. Supported values are: %v", SupportedLogLevels()))
@@ -197,10 +198,6 @@ func Execute(rootCmd *cobra.Command) {
 
 //nolint:wrapcheck // this function calls internal package which already wrap the errors with context
 func startScanner(namespace string, clusterWide bool, scanner *scanner.Scanner) error {
-	if clusterWide && namespace != "" {
-		fmt.Fprintln(os.Stderr, "Cannot scan cluster wide and only a namespace at the same time")
-	}
-
 	runUID := uuid.New().String()
 	ctx := context.Background()
 	if clusterWide {
