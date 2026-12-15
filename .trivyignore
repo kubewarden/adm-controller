@@ -1,0 +1,7 @@
+# Trivy reads this file from the current directory. Run `make trivy` and the
+# CI scan from the root of the repository.
+
+# rsa 0.9 timing attack, also RUSTSEC-2023-0071 (see deny.toml). The attack
+# needs private-key operations, and Kubewarden only verifies signatures. The
+# fix is rsa 0.10, but openidconnect, which sigstore uses, still needs rsa 0.9.
+CVE-2023-49092

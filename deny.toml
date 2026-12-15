@@ -68,7 +68,7 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
-  { id = "RUSTSEC-2023-0071", reason = "rsa side channel attack, no fix exists yet" },
+  { id = "RUSTSEC-2023-0071", reason = "rsa side channel attack. Fixed in rsa 0.10, but openidconnect, which sigstore uses, still needs rsa 0.9" },
   { id = "RUSTSEC-2024-0436", reason = "paste, no longer maintained. transitive dependency" },
   { id = "RUSTSEC-2025-0069", reason = "daemonize crate is no longer maintained" },
   { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is no longer maintained. Dev dependency only, through testcontainers, which requires it. No replacement exists yet" },
