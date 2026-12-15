@@ -364,7 +364,8 @@ func TestScanAllNamespacesWithPolicyReport(t *testing.T) {
 		pod1,
 		pod2,
 		namespace1,
-		oldPolicyReport)
+		oldPolicyReport,
+	)
 	clientset := fake.NewClientset(
 		namespace1,
 		namespace2,
@@ -1218,7 +1219,8 @@ func TestScanFailureAllNamespaces(t *testing.T) {
 		pod1,
 		pod2,
 		namespace1,
-		oldPolicyReport)
+		oldPolicyReport,
+	)
 	clientset := fake.NewClientset(
 		namespace1,
 		namespace2,
@@ -1550,7 +1552,8 @@ func TestScanAllNamespacesWithOpenReport(t *testing.T) {
 		pod1,
 		pod2,
 		namespace1,
-		oldPolicyReport)
+		oldPolicyReport,
+	)
 	clientset := fake.NewClientset(
 		namespace1,
 		namespace2,
