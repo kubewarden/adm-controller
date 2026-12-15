@@ -70,24 +70,26 @@ type admissionPolicyValidator struct {
 func (v *admissionPolicyValidator) ValidateCreate(_ context.Context, admissionPolicy *AdmissionPolicy) (admission.Warnings, error) {
 	v.logger.Info("Validating AdmissionPolicy creation", "name", admissionPolicy.GetName())
 
+	warnings := httpPolicyWarnings(admissionPolicy)
 	allErrors := validatePolicyCreate(admissionPolicy)
 	if len(allErrors) != 0 {
-		return nil, prepareInvalidAPIError(admissionPolicy, allErrors)
+		return warnings, prepareInvalidAPIError(admissionPolicy, allErrors)
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type.
 func (v *admissionPolicyValidator) ValidateUpdate(_ context.Context, oldAdmissionPolicy, newAdmissionPolicy *AdmissionPolicy) (admission.Warnings, error) {
 	v.logger.Info("Validating ClusterAdmissionPolicy update", "name", newAdmissionPolicy.GetName())
 
+	warnings := httpPolicyWarnings(newAdmissionPolicy)
 	allErrors := validatePolicyUpdate(oldAdmissionPolicy, newAdmissionPolicy)
 	if len(allErrors) != 0 {
-		return nil, prepareInvalidAPIError(newAdmissionPolicy, allErrors)
+		return warnings, prepareInvalidAPIError(newAdmissionPolicy, allErrors)
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type.

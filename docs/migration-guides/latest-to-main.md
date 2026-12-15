@@ -66,3 +66,9 @@ spec:
     - name: KUBEWARDEN_ENABLE_HTTP_POLICIES
       value: "true"
 ```
+
+### controller
+
+The controller accepts policies with an `http(s)://` module, but it returns a
+warning when you create or update them. For example, `kubectl apply` prints
+the warning.
