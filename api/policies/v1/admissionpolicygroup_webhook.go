@@ -73,24 +73,26 @@ type admissionPolicyGroupValidator struct {
 func (v *admissionPolicyGroupValidator) ValidateCreate(_ context.Context, admissionPolicyGroup *AdmissionPolicyGroup) (admission.Warnings, error) {
 	v.logger.Info("Validating AdmissionPolicyGroup creation", "name", admissionPolicyGroup.GetName())
 
+	warnings := httpPolicyGroupWarnings(admissionPolicyGroup)
 	allErrors := validatePolicyGroupCreate(admissionPolicyGroup)
 
 	if len(allErrors) != 0 {
-		return nil, prepareInvalidAPIError(admissionPolicyGroup, allErrors)
+		return warnings, prepareInvalidAPIError(admissionPolicyGroup, allErrors)
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateUpdate implements webhook.Validator so a webhook will be registered for the type.
 func (v *admissionPolicyGroupValidator) ValidateUpdate(_ context.Context, oldAdmissionPolicyGroup, newAdmissionPolicyGroup *AdmissionPolicyGroup) (admission.Warnings, error) {
 	v.logger.Info("Validating AdmissionPolicyGroup update", "name", newAdmissionPolicyGroup.GetName())
 
+	warnings := httpPolicyGroupWarnings(newAdmissionPolicyGroup)
 	if allErrors := validatePolicyGroupUpdate(oldAdmissionPolicyGroup, newAdmissionPolicyGroup); len(allErrors) != 0 {
-		return nil, prepareInvalidAPIError(newAdmissionPolicyGroup, allErrors)
+		return warnings, prepareInvalidAPIError(newAdmissionPolicyGroup, allErrors)
 	}
 
-	return nil, nil
+	return warnings, nil
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type.
