@@ -208,11 +208,15 @@ GOLANGCI_LINT_VERSION := v2.15.0
 ZIZMOR_VERSION := 1.33.1
 # renovate: datasource=github-releases depName=crate-ci/typos extractVersion=^v(?<version>.*)$
 TYPOS_VERSION := 1.53.0
+# renovate: datasource=github-releases depName=aquasecurity/trivy extractVersion=^v(?<version>.*)$
+TRIVY_VERSION := 0.76.2
 
 ## Tool Binaries
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 ZIZMOR_LINT = $(LOCALBIN)/zizmor-$(ZIZMOR_VERSION)
 TYPOS_LINT = $(LOCALBIN)/typos-$(TYPOS_VERSION)
+TRIVY_BIN = $(LOCALBIN)/trivy-$(TRIVY_VERSION)
+TRIVY ?= $(TRIVY_BIN)
 
 .PHONY: zizmor
 zizmor: $(ZIZMOR_LINT) ## Run zizmor static analysis on GitHub Actions workflows
@@ -237,6 +241,24 @@ $(TYPOS_LINT): $(LOCALBIN)
 	echo "Installing typos-cli@$(TYPOS_VERSION)" ;\
 	cargo install --locked --root $(shell pwd) typos-cli@$(TYPOS_VERSION) ;\
 	mv $(LOCALBIN)/typos $(TYPOS_LINT) ;\
+	}
+
+.PHONY: trivy
+trivy: $(filter $(TRIVY_BIN),$(TRIVY)) ## Scan the repository dependencies with Trivy for known vulnerabilities
+	$(TRIVY) fs --scanners vuln --skip-dirs ./bin --skip-dirs ./target --skip-dirs ./.envtest --exit-code 1 .
+$(TRIVY_BIN): $(LOCALBIN)
+	@[ -f $(TRIVY_BIN) ] || { \
+	set -e; \
+	echo "Installing trivy@$(TRIVY_VERSION)" ;\
+	tmpdir=$$(mktemp -d) ;\
+	trap 'rm -rf "$$tmpdir"' EXIT ;\
+	base=https://github.com/aquasecurity/trivy/releases/download/v$(TRIVY_VERSION) ;\
+	tarball=trivy_$(TRIVY_VERSION)_Linux-64bit.tar.gz ;\
+	curl -fsSL -o $$tmpdir/$$tarball $$base/$$tarball ;\
+	curl -fsSL -o $$tmpdir/checksums.txt $$base/trivy_$(TRIVY_VERSION)_checksums.txt ;\
+	(cd $$tmpdir && grep " $$tarball\$$" checksums.txt | sha256sum --check --strict -) ;\
+	tar -xzf $$tmpdir/$$tarball -C $$tmpdir trivy ;\
+	mv $$tmpdir/trivy $(TRIVY_BIN) ;\
 	}
 
 .PHONY: golangci-lint

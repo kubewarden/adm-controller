@@ -65,6 +65,7 @@ Run these commands from the root of the repository.
 - `make check-generate` — `check-questions`, `generate`, then fail if the tree is dirty
 - `make typos` — Examine the spelling with `typos-cli`
 - `make zizmor` — Do a static analysis of the GitHub Actions workflows
+- `make trivy` — Scan the repository dependencies with Trivy for known vulnerabilities. The Makefile pins the version and downloads it into `bin/`
 - `make advisories-rust` — `cargo deny check advisories`
 
 ## Testing strategy

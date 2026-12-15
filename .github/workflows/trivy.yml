@@ -1,0 +1,73 @@
+name: trivy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 0 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: trivy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install Trivy
+        env:
+          # renovate: datasource=github-releases depName=aquasecurity/trivy extractVersion=^v(?<version>.*)$
+          TRIVY_VERSION: "0.76.2"
+        run: |
+          set -euo pipefail
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          curl -fsSL -o "${tarball}"               "${base}/${tarball}"
+          curl -fsSL -o "${tarball}.sigstore.json" "${base}/${tarball}.sigstore.json"
+          # The identity regexp includes the tag. A tarball that a different tag or
+          # a different workflow signed fails the check.
+          cosign verify-blob \
+            --bundle "${tarball}.sigstore.json" \
+            --certificate-identity-regexp "^https://github\.com/aquasecurity/trivy/\.github/workflows/.+@refs/tags/v${TRIVY_VERSION}\$" \
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+            "${tarball}"
+          tar -xzf "${tarball}" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+          rm -f trivy "${tarball}" "${tarball}.sigstore.json"
+          trivy --version
+      - name: Run Trivy filesystem scan
+        # Do not fail the job when Trivy finds problems. The SARIF upload below
+        # sends the findings to Code Scanning.
+        run: |
+          trivy fs \
+            --scanners vuln \
+            --format sarif \
+            --output trivy.sarif \
+            --exit-code 0 \
+            .
+      - name: Upload SARIF to GitHub Security tab
+        # Skip on pull requests from forks. GitHub removes `security-events: write`
+        # from the token of these runs, so the upload fails. Reviewers can download
+        # the SARIF file from the workflow artifact below.
+        if: github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+      - name: Upload SARIF as workflow artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-sarif
+          path: trivy.sarif
+          if-no-files-found: warn
