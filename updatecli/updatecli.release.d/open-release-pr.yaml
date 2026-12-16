@@ -18,9 +18,7 @@ sources:
       command: |
         echo '{{ requiredEnv "RELEASE_VERSION" }}'
   newestReleaseTagVersion:
-    name: Extract newest tag from newest GitHub release
-    # used for displaying a gh compare URL in the open PR
-    # TODO continue on fail (we may not have a tag)
+    name: Get the latest stable GitHub release tag
     kind: githubrelease
     spec:
       owner: "{{ requiredEnv .github.owner }}"
@@ -28,8 +26,8 @@ sources:
       token: "{{ requiredEnv .github.token }}"
       key: "tagname"
       typefilter:
-        draft: false
-        kind: latest
+        release: true
+        latest: true
 
   controllerChartVersion:
     name: "Compute new admission-controller Helm chart version"
@@ -42,6 +40,39 @@ sources:
       file: "./README.md"
 
 targets:
+  promote_migration_guide:
+    name: Promote the migration guide for a stable release
+    kind: shell
+    scmid: default
+    disablesourceinput: true
+    spec:
+      environments:
+        - name: PATH
+        - name: PREVIOUS_TAG
+          value: '{{ source "newestReleaseTagVersion" }}'
+        - name: RELEASE_TAG
+          value: '{{ source "desiredReleaseVersion" }}'
+      command: |
+        set -eu
+        case "${RELEASE_TAG%%+*}" in
+          *-*) exit 0 ;;
+        esac
+        draft=docs/migration-guides/latest-to-main.md
+        [ -f "$draft" ] || exit 0
+        guide="docs/migration-guides/$PREVIOUS_TAG-to-$RELEASE_TAG.md"
+        if [ -e "$guide" ]; then
+          echo "Cannot overwrite $guide" >&2
+          exit 1
+        fi
+        if [ "$DRY_RUN" = false ]; then
+          # Always replace the first line, regardless of its text. Preserve all remaining content verbatim.
+          {
+            printf '# Migrating from %s to %s\n' "$PREVIOUS_TAG" "$RELEASE_TAG"
+            tail -n +2 "$draft"
+          } > "$guide"
+          rm "$draft"
+        fi
+        echo "$guide"
   update_admission_controller_helm_version:
     scmid: default
     name: Update Helm chart admission-controller version
