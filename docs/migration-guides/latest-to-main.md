@@ -9,7 +9,7 @@ As an example, see the [avian crate migration docs](https://github.com/avianphys
 Add your changes below until release.
 -->
 
-## Default PolicyServer: an empty `namespacedPoliciesCapabilities` denies all
+## Default PolicyServer: an empty PolicyServer `spec.namespacedPoliciesCapabilities` denies all
 
 Before, `policyServer.namespacedPoliciesCapabilities: []` rendered no field
 on the default PolicyServer. The PolicyServer allowed all host capabilities
