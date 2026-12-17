@@ -24,6 +24,7 @@ lazy_static = { workspace = true }
 oci-client = { version = "0.19", default-features = false, features = [
   "rustls-tls",
 ] }
+olpc-cjson = "0.1"
 path-slash = "0.2"
 rayon = { workspace = true }
 regex = { workspace = true }
@@ -49,6 +50,7 @@ x509-parser = "0.18"
 
 [dev-dependencies]
 anyhow = { workspace = true }
+axum = { version = "0.8.8", default-features = false, features = ["http1", "tokio"] }
 rcgen = "0.14"
 rstest = { workspace = true }
 temp-env = "0.3"

@@ -11,10 +11,14 @@ use oci_client::{
         Certificate as OciCertificate, CertificateEncoding, Client, ClientConfig,
         ClientProtocol as OciClientProtocol, Config, ImageLayer,
     },
+    errors::{DigestError, OciDistributionError},
     manifest,
     secrets::RegistryAuth,
 };
+use olpc_cjson::CanonicalFormatter;
 use regex::Regex;
+use serde::Serialize;
+use sha2::{Digest, Sha256, Sha512};
 use tracing::{debug, info, warn};
 use url::Url;
 
@@ -315,16 +319,43 @@ impl Registry {
         let image_manifest =
             manifest::OciImageManifest::build(&layers, &config, annotations.cloned());
 
-        Ok(Registry::client(client_protocol, sources)
+        let error = match Registry::client(client_protocol, sources)
             .push(
                 &reference,
                 &layers,
                 config,
                 &registry_auth,
-                Some(image_manifest),
+                Some(image_manifest.clone()),
             )
             .await
-            .map(|push_response| push_response.manifest_digest)?)
+        {
+            Ok(response) => return Ok(response.manifest_digest),
+            Err(error) => error,
+        };
+
+        // oci-client 0.19 treats a SHA-512 response as a digest mismatch,
+        // even for an @sha512 destination. Allow the registry to use a
+        // different algorithm without weakening the integrity check: verify
+        // both digests against the canonical manifest bytes Client::push sent.
+        if let OciDistributionError::DigestError(DigestError::VerificationError {
+            expected,
+            actual,
+        }) = &error
+            && actual.starts_with("sha512:")
+            && reference.digest().is_none_or(|digest| digest == actual)
+        {
+            let mut body = Vec::new();
+            manifest::OciManifest::Image(image_manifest).serialize(
+                &mut serde_json::Serializer::with_formatter(&mut body, CanonicalFormatter::new()),
+            )?;
+            if *expected == format!("sha256:{}", hex::encode(Sha256::digest(&body)))
+                && *actual == format!("sha512:{}", hex::encode(Sha512::digest(&body)))
+            {
+                return Ok(actual.clone());
+            }
+        }
+
+        Err(error.into())
     }
 
     /// Fetch the manifest, its digest and container image configuration of the OCI object referenced by the given url.
@@ -404,11 +435,11 @@ impl PolicyFetcher for Registry {
 /// * `image ref`: the mutable image reference. For example: `ghcr.io/kubewarden/secure-policy:latest`
 /// * `manifest_digest`: the digest of the pushed manifest, in `algorithm:checksum` form.
 fn build_immutable_ref(image_ref: &str, manifest_digest: &str) -> RegistryResult<String> {
-    let (digest, checksum) = manifest_digest.split_once(':').ok_or_else(|| {
+    let (algorithm, checksum) = manifest_digest.split_once(':').ok_or_else(|| {
         RegistryError::BuildImmutableReferenceError(format!("Invalid digest: {manifest_digest}"))
     })?;
 
-    let digest_valid = match digest {
+    let digest_valid = match algorithm {
         "sha256" => Ok(SHA256_DIGEST_RE.is_match(checksum)),
         "sha512" => Ok(SHA512_DIGEST_RE.is_match(checksum)),
         unknown => Err(RegistryError::BuildImmutableReferenceError(format!(

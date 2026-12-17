@@ -4924,6 +4924,7 @@ version = "0.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "base64 0.23.1",
  "cfg-if",
  "directories",
@@ -4932,6 +4933,7 @@ dependencies = [
  "hex",
  "lazy_static",
  "oci-client",
+ "olpc-cjson",
  "path-slash",
  "rayon",
  "rcgen",
