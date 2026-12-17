@@ -287,6 +287,32 @@ jobs:
                 data: file_data,
               });
             }
+      - name: Link to the migration guide if it exists
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PREVIOUS_TAG: ${{ steps.get_last_release_tag.outputs.old_release_tag }}
+        with:
+          script: |
+            const { RELEASE_ID, TAG_NAME, PREVIOUS_TAG } = process.env
+            const isPreRelease = TAG_NAME.split('+')[0].includes('-')
+            const filename = isPreRelease ? 'latest-to-main.md' : `${PREVIOUS_TAG}-to-${TAG_NAME}.md`
+            const path = `docs/migration-guides/${filename}`
+            let guide
+            try {
+              guide = await github.rest.repos.getContent({ ...context.repo, path, ref: context.sha })
+            } catch (error) {
+              if (error.status === 404) return // if guide file doesn't exist, stop here
+              throw error
+            }
+
+            const release = { ...context.repo, release_id: Number(RELEASE_ID) }
+            const { data: draft } = await github.rest.repos.getRelease(release)
+            const parts = draft.body?.split('<!-- migration-guide -->')
+            if (!draft.draft || parts?.length !== 2) return
+
+            const paragraph = `Read our [migration guide](${guide.data.html_url}) for these breaking changes.`
+            await github.rest.repos.updateRelease({ ...release, body: parts.join(paragraph) })
+
       - name: Publish release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:

@@ -1,5 +1,8 @@
 categories:
-  - title: "⚠️  Breaking changes"
+  - title: |-
+      ⚠️  Breaking changes
+
+      <!-- migration-guide -->
     semver-increment: "major"
     when:
       conventional:

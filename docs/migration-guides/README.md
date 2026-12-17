@@ -1,22 +1,26 @@
-# Admission Controller's Migration Guide Process
+# Migration Guide Process
 
 *Adapted from [Avian's migration guide process](https://github.com/avianphysics/avian/tree/release-v0.6.0/migration-guides)*
 
 A PR you made contained breaking changes?
 
-When we make breaking changes to adm-controller, we need to communicate them to
+When we make breaking changes, sometimes we need to communicate them to
 users (Kubernetes Operators, Policy Authors, Policy Users, Integrators), so
 they can update to the new version. To do this, when needed, we ship a
 migration guide. To not need to remember nor re-review changelog, we ask PR
 authors and reviewers to add to the draft migration guide for the `main`
-branch. This also helps when reverting PRs.
+branch. This also helps when reverting PRs, or working in feature branches.
 
 ## Where to put your migration changes
 
-Add them to `docs/migration-guides/latest-to-main.md` draft, where `x` is the latest
-released version number.
-This draft will be promoted to `y-to-x.md` (`y` is previous version, `x` is
-latest) when we release `x`.
+
+Add them to `docs/migration-guides/latest-to-main.md` draft.
+If it doesn't exist, copy `docs/migration-guides/template-latest-to-main.md` to
+`docs/migration-guides/latest-to-main.md`.
+
+When we release version `x`, the automation promotes the
+`docs/migration-guides/latest-to-main.md`  draft
+to `docs/migration-guides/y-to-x.md` (`y` is previous version, `x` is latest).
 
 ## What to include
 
@@ -29,8 +33,6 @@ last Helm chart stack to the next one:
 
 The draft `latest-to-main.md` *does not need to be polished*. We edit prior to
 the release.
-Use terse, technical language (e.g: ASD-STE100), and include terms that users
-might search for.
 
 ### Grouping changes
 
@@ -41,7 +43,9 @@ approach rather than writing a new section.
 ### Style guide
 
 - Short and sweet: what, then why, then how to migrate.
+- Use terse, technical language (e.g: ASD-STE100).
 - Mention "before, we had behavior A. Now, we have behavior B".
-- Make sure it's searchable by mentioning terms, types, and functions.
-- If needed to reference versions of crates, policy SDKs, or APIs, reference the published version.
+- Include terms that users might search for.
+- If needed to reference versions of crates, policy SDKs, or APIs, reference
+  the published version.
 - Provide values.yaml or code examples where needed.
