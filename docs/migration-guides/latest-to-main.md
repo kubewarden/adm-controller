@@ -7,7 +7,7 @@ be polished yet. See `docs/migration-guides/README.md`.
 Add your changes below here until release.
 As an example, see the [avian crate migration docs](https://github.com/avianphysics/avian/blob/a693f2b7cec0955770fabfa45a8e0fae355c449f/migration-guides/0.7-to-0.8.md).
 
-## Default PolicyServer: an empty `namespacedPoliciesCapabilities` denies all
+## Default PolicyServer: an empty PolicyServer `spec.namespacedPoliciesCapabilities` denies all
 
 Before, `policyServer.namespacedPoliciesCapabilities: []` rendered no field
 on the default PolicyServer. The PolicyServer allowed all host capabilities
