@@ -15,9 +15,7 @@ use oci_client::{
     manifest,
     secrets::RegistryAuth,
 };
-use olpc_cjson::CanonicalFormatter;
 use regex::Regex;
-use serde::Serialize;
 use sha2::{Digest, Sha256, Sha512};
 use tracing::{debug, info, warn};
 use url::Url;
@@ -319,13 +317,14 @@ impl Registry {
         let image_manifest =
             manifest::OciImageManifest::build(&layers, &config, annotations.cloned());
 
-        let error = match Registry::client(client_protocol, sources)
+        let client = Registry::client(client_protocol, sources);
+        let error = match client
             .push(
                 &reference,
                 &layers,
                 config,
                 &registry_auth,
-                Some(image_manifest.clone()),
+                Some(image_manifest),
             )
             .await
         {
@@ -335,25 +334,33 @@ impl Registry {
 
         // oci-client 0.19 treats a SHA-512 response as a digest mismatch,
         // even for an @sha512 destination. Allow the registry to use a
-        // different algorithm without weakening the integrity check: verify
-        // both digests against the canonical manifest bytes Client::push sent.
-        let mut body = Vec::new();
+        // different algorithm only if the stored bytes match both the SHA-256
+        // that Client::push computed locally and the SHA-512 from the registry.
         if let OciDistributionError::DigestError(DigestError::VerificationError {
             expected,
             actual,
         }) = &error
-            && actual.starts_with("sha512:")
+            && actual.strip_prefix("sha512:").is_some_and(|digest| {
+                digest.len() == 128 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
             && reference.digest().is_none_or(|digest| digest == actual)
-            && manifest::OciManifest::Image(image_manifest)
-                .serialize(&mut serde_json::Serializer::with_formatter(
-                    &mut body,
-                    CanonicalFormatter::new(),
-                ))
-                .is_ok()
-            && *expected == format!("sha256:{}", hex::encode(Sha256::digest(&body)))
-            && *actual == format!("sha512:{}", hex::encode(Sha512::digest(&body)))
         {
-            return Ok(actual.clone());
+            let pinned = reference.clone_with_digest(actual.clone());
+            match client
+                .pull_manifest_raw(&pinned, &registry_auth, &[manifest::OCI_IMAGE_MEDIA_TYPE])
+                .await
+            {
+                Ok((body, _))
+                    if *expected == format!("sha256:{}", hex::encode(Sha256::digest(&body)))
+                        && *actual == format!("sha512:{}", hex::encode(Sha512::digest(&body))) =>
+                {
+                    return Ok(actual.clone());
+                }
+                Ok(_) => debug!(digest = %actual, "stored manifest does not match the push"),
+                Err(error) => {
+                    debug!(digest = %actual, %error, "cannot confirm the stored manifest")
+                }
+            }
         }
 
         Err(error.into())

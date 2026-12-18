@@ -4933,7 +4933,6 @@ dependencies = [
  "hex",
  "lazy_static",
  "oci-client",
- "olpc-cjson",
  "path-slash",
  "rayon",
  "rcgen",

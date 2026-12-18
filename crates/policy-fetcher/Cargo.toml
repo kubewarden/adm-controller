@@ -24,7 +24,6 @@ lazy_static = { workspace = true }
 oci-client = { version = "0.19", default-features = false, features = [
   "rustls-tls",
 ] }
-olpc-cjson = "0.1"
 path-slash = "0.2"
 rayon = { workspace = true }
 regex = { workspace = true }
