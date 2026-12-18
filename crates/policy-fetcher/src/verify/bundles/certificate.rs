@@ -6,7 +6,9 @@ use sigstore_verify::{VerificationPolicy, VerificationResult, Verifier, types::B
 use webpki::{EndEntityCert, KeyUsage, anchor_from_trusted_cert};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
-use crate::verify::bundles::{BundleVerificationError, verify_image_signature};
+use crate::verify::bundles::{
+    AuthenticatedImageSignature, BundleVerificationError, authenticate_image_signature,
+};
 
 /// Trust the supplied leaf directly, or also require a path through the
 /// supplied intermediates to the last certificate in the chain.
@@ -55,15 +57,26 @@ pub(super) fn verify_pinned_certificate_bundle(
     require_rekor: bool,
     annotations: &BTreeMap<String, String>,
 ) -> Result<VerificationResult, BundleVerificationError> {
+    authenticate_pinned_certificate_bundle(verifier, manifest_digest, bundle, require_rekor)?
+        .require_annotations(annotations)
+}
+
+/// Verify the bundle and its own signing certificate, but not the annotations.
+/// The checks do not depend on a key or on an identity, thus one result serves every rule.
+pub(super) fn authenticate_pinned_certificate_bundle(
+    verifier: &Verifier,
+    manifest_digest: &str,
+    bundle: &Bundle,
+    require_rekor: bool,
+) -> Result<AuthenticatedImageSignature, BundleVerificationError> {
     let leaf = bundle
         .signing_certificate()
         .ok_or(BundleVerificationError::CertificateMismatch)?;
     check_leaf_usage(&CertificateDer::from(leaf.as_bytes()))?;
-    let result = verify_image_signature(
+    let authenticated = authenticate_image_signature(
         manifest_digest,
         bundle,
         require_rekor,
-        annotations,
         |artifact, has_rekor| {
             // Fulcio trust and its SCT requirement do not apply to a caller's
             // certificate. Verify its validity and optional chain below using
@@ -75,10 +88,10 @@ pub(super) fn verify_pinned_certificate_bundle(
             verifier.verify(artifact, bundle, &policy)
         },
     )?;
-    let certificate = result
+    let certificate = authenticated
         .certificate()
         .ok_or(BundleVerificationError::CertificateMismatch)?;
-    let times = result.verified_timestamps();
+    let times = authenticated.result.verified_timestamps();
     if times.is_empty() {
         return Err(BundleVerificationError::MissingEvidence);
     }
@@ -88,7 +101,7 @@ pub(super) fn verify_pinned_certificate_bundle(
     {
         return Err(BundleVerificationError::CertificateOutsideValidity);
     }
-    Ok(result)
+    Ok(authenticated)
 }
 
 fn parse_pem(pem: &[u8]) -> Result<CertificateDer<'static>, BundleVerificationError> {

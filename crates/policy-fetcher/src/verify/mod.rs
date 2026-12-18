@@ -60,9 +60,8 @@ impl Verifier {
             .as_deref()
             .ok_or(VerifyError::TrustUnavailable)?;
         let discovered = self.discover(image).await?;
-        verify_rules(config, |rule| {
-            verification_constraints::satisfies_rule(verifier, &discovered, rule)
-        })?;
+        let matcher = verification_constraints::RuleMatcher::new(verifier, &discovered);
+        verify_rules(config, |rule| matcher.satisfies_rule(rule))?;
         Ok(discovered.manifest_digest)
     }
 
@@ -161,11 +160,11 @@ fn verify_rules(
                 "Image verification failed: allOf is empty".to_owned(),
             ));
         }
-        let missing: Vec<_> = all_of.iter().filter(|rule| !matches(rule)).collect();
-        if !missing.is_empty() {
+        // Fail fast: the request has a deadline, and one failed rule is enough to reject.
+        if let Some(rule) = all_of.iter().find(|rule| !matches(rule)) {
             return Err(missing_rules(
                 "Image verification failed: missing signatures",
-                &missing,
+                &[rule],
             )?);
         }
     }
@@ -176,19 +175,28 @@ fn verify_rules(
                 "Image verification failed: invalid minimumMatches".to_owned(),
             ));
         }
-        let missing: Vec<_> = any_of
-            .signatures
-            .iter()
-            .filter(|rule| !matches(rule))
-            .collect();
-        let matched = any_of.signatures.len() - missing.len();
-        if matched < minimum {
-            return Err(missing_rules(
-                &format!(
-                    "Image verification failed: minimum number of signatures not reached: needed {minimum}, got {matched}"
-                ),
-                &missing,
-            )?);
+        // Stop as soon as the quorum is reached, or as soon as it cannot be reached.
+        // Each check can run cryptographic verifications, and the request has a deadline.
+        let total = any_of.signatures.len();
+        let mut matched = 0;
+        let mut missing = Vec::new();
+        for rule in &any_of.signatures {
+            if matches(rule) {
+                matched += 1;
+                if matched >= minimum {
+                    break;
+                }
+            } else {
+                missing.push(rule);
+                if total - missing.len() < minimum {
+                    return Err(missing_rules(
+                        &format!(
+                            "Image verification failed: minimum number of signatures not reached: needed {minimum}, got {matched}"
+                        ),
+                        &missing,
+                    )?);
+                }
+            }
         }
     }
     Ok(())
@@ -253,5 +261,38 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[rstest]
+    #[case::all_of_stops_at_first_failure(
+        Some(vec!["denied", "allowed", "allowed"]), None, 1
+    )]
+    #[case::all_of_checks_every_rule_on_success(
+        Some(vec!["allowed", "allowed", "allowed"]), None, 3
+    )]
+    #[case::any_of_stops_when_quorum_is_reached(
+        None, Some((1, vec!["allowed", "allowed", "denied"])), 1
+    )]
+    #[case::any_of_stops_when_quorum_is_unreachable(
+        None, Some((2, vec!["denied", "denied", "allowed"])), 2
+    )]
+    fn stops_checking_rules_as_soon_as_the_outcome_is_known(
+        #[case] all_of: Option<Vec<&str>>,
+        #[case] any_of: Option<(u8, Vec<&str>)>,
+        #[case] expected_checks: usize,
+    ) {
+        let config = LatestVerificationConfig {
+            all_of: all_of.map(|owners| owners.into_iter().map(rule).collect()),
+            any_of: any_of.map(|(minimum_matches, owners)| AnyOf {
+                minimum_matches,
+                signatures: owners.into_iter().map(rule).collect(),
+            }),
+        };
+        let checks = std::cell::Cell::new(0);
+        let _ = verify_rules(&config, |rule| {
+            checks.set(checks.get() + 1);
+            matches!(rule, Signature::GithubAction { owner, .. } if owner == "allowed")
+        });
+        assert_eq!(checks.get(), expected_checks);
     }
 }

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use sigstore_verify::{
     PublicKeyVerificationPolicy, VerificationPolicy, VerificationResult, Verifier,
+    crypto::CertificateInfo,
     types::{Artifact, ArtifactDigest, Bundle, DerPublicKey, Digest, HashAlgorithm},
 };
 use thiserror::Error;
@@ -81,25 +82,65 @@ pub fn verify_public_key(
     )
 }
 
-pub(crate) fn verify_keyless(
+/// An image signature whose cryptography, certificate and trust evidence were verified.
+///
+/// Authentication does not check the signed annotations or the signer identity. The caller
+/// must check both with [`Self::matches_annotations`] and [`Self::certificate`] before it
+/// trusts the signature for a rule.
+pub(crate) struct AuthenticatedImageSignature {
+    result: VerificationResult,
+    artifact_digest: ArtifactDigest,
+    subjects: Vec<ImageSignatureSubject>,
+}
+
+impl AuthenticatedImageSignature {
+    pub(crate) fn certificate(&self) -> Option<&CertificateInfo> {
+        self.result.certificate()
+    }
+
+    pub(crate) fn matches_annotations(&self, annotations: &BTreeMap<String, String>) -> bool {
+        matches_subject(&self.subjects, &self.artifact_digest, annotations)
+    }
+
+    /// Bind the authenticated signature to the required annotations.
+    fn require_annotations(
+        self,
+        annotations: &BTreeMap<String, String>,
+    ) -> Result<VerificationResult, BundleVerificationError> {
+        if !self.matches_annotations(annotations) {
+            return Err(BundleVerificationError::AnnotationsMismatch);
+        }
+        Ok(self.result)
+    }
+}
+
+/// Verify a keyless image signature for any identity.
+///
+/// The result is not bound to a rule yet: see [`AuthenticatedImageSignature`].
+pub(crate) fn authenticate_keyless(
     verifier: &Verifier,
     manifest_digest: &str,
     bundle: &Bundle,
-    annotations: &BTreeMap<String, String>,
-) -> Result<VerificationResult, BundleVerificationError> {
-    verify_image_signature(
-        manifest_digest,
-        bundle,
-        false,
-        annotations,
-        |artifact, has_rekor| {
-            let mut policy = VerificationPolicy::any_identity();
-            if !has_rekor {
-                policy = policy.skip_tlog_unsafe();
-            }
-            verifier.verify(artifact, bundle, &policy)
-        },
-    )
+) -> Result<AuthenticatedImageSignature, BundleVerificationError> {
+    authenticate_image_signature(manifest_digest, bundle, false, |artifact, has_rekor| {
+        let mut policy = VerificationPolicy::any_identity();
+        if !has_rekor {
+            policy = policy.skip_tlog_unsafe();
+        }
+        verifier.verify(artifact, bundle, &policy)
+    })
+}
+
+/// Verify an image signature that carries its own signing certificate, for any public key.
+///
+/// The result is not bound to a rule yet: see [`AuthenticatedImageSignature`]. A public-key
+/// rule must also compare its key with the key of [`AuthenticatedImageSignature::certificate`].
+pub(crate) fn authenticate_pinned_certificate(
+    verifier: &Verifier,
+    manifest_digest: &str,
+    bundle: &Bundle,
+) -> Result<AuthenticatedImageSignature, BundleVerificationError> {
+    certificate::authenticate_pinned_certificate_bundle(verifier, manifest_digest, bundle, false)
 }
 
 fn verify_image_signature(
@@ -109,6 +150,16 @@ fn verify_image_signature(
     annotations: &BTreeMap<String, String>,
     verify: impl FnOnce(Artifact<'static>, bool) -> Result<VerificationResult, sigstore_verify::Error>,
 ) -> Result<VerificationResult, BundleVerificationError> {
+    authenticate_image_signature(manifest_digest, bundle, require_rekor, verify)?
+        .require_annotations(annotations)
+}
+
+fn authenticate_image_signature(
+    manifest_digest: &str,
+    bundle: &Bundle,
+    require_rekor: bool,
+    verify: impl FnOnce(Artifact<'static>, bool) -> Result<VerificationResult, sigstore_verify::Error>,
+) -> Result<AuthenticatedImageSignature, BundleVerificationError> {
     let subjects =
         image_signature_subjects(bundle).ok_or(BundleVerificationError::NotImageSignature)?;
     let artifact_digest = parse_digest(manifest_digest)
@@ -136,10 +187,11 @@ fn verify_image_signature(
         return Err(BundleVerificationError::MissingEvidence);
     }
 
-    if !matches_subject(&subjects, &artifact_digest, annotations) {
-        return Err(BundleVerificationError::AnnotationsMismatch);
-    }
-    Ok(result)
+    Ok(AuthenticatedImageSignature {
+        result,
+        artifact_digest,
+        subjects,
+    })
 }
 
 fn matches_subject(
