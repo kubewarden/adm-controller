@@ -21,9 +21,10 @@ docker_credential = "1.4"
 futures = { workspace = true }
 hex = { workspace = true }
 lazy_static = { workspace = true }
-oci-client = { version = "0.18", default-features = false, features = [
+oci-client = { version = "0.19", default-features = false, features = [
   "rustls-tls",
 ] }
+olpc-cjson = "0.1"
 path-slash = "0.2"
 rayon = { workspace = true }
 regex = { workspace = true }
@@ -35,7 +36,7 @@ serde_bytes = "0.11"
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 sha2 = { workspace = true }
-sigstore = { version = "0.15", default-features = false, features = [
+sigstore = { version = "0.16", default-features = false, features = [
   "cosign",
   "rustls-tls",
   "sigstore-trust-root",
@@ -49,6 +50,7 @@ x509-parser = "0.18"
 
 [dev-dependencies]
 anyhow = { workspace = true }
+axum = { version = "0.8.8", default-features = false, features = ["http1", "tokio"] }
 rcgen = "0.14"
 rstest = { workspace = true }
 temp-env = "0.3"

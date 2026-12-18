@@ -11,10 +11,14 @@ use oci_client::{
         Certificate as OciCertificate, CertificateEncoding, Client, ClientConfig,
         ClientProtocol as OciClientProtocol, Config, ImageLayer,
     },
+    errors::{DigestError, OciDistributionError},
     manifest,
     secrets::RegistryAuth,
 };
+use olpc_cjson::CanonicalFormatter;
 use regex::Regex;
+use serde::Serialize;
+use sha2::{Digest, Sha256, Sha512};
 use tracing::{debug, info, warn};
 use url::Url;
 
@@ -263,7 +267,7 @@ impl Registry {
             .strip_prefix("registry://")
             .ok_or_else(|| RegistryError::InvalidDestinationError)?;
 
-        let manifest_url = try_with_protocols(&url.clone(), &sources, |client_protocol| {
+        let manifest_digest = try_with_protocols(&url.clone(), &sources, |client_protocol| {
             let sources_clone = sources.clone();
             Box::pin({
                 let url = url.clone();
@@ -283,7 +287,7 @@ impl Registry {
             })
         })
         .await?;
-        build_immutable_ref(destination, &manifest_url)
+        build_immutable_ref(destination, &manifest_digest)
     }
 
     async fn do_push(
@@ -315,16 +319,44 @@ impl Registry {
         let image_manifest =
             manifest::OciImageManifest::build(&layers, &config, annotations.cloned());
 
-        Ok(Registry::client(client_protocol, sources)
+        let error = match Registry::client(client_protocol, sources)
             .push(
                 &reference,
                 &layers,
                 config,
                 &registry_auth,
-                Some(image_manifest),
+                Some(image_manifest.clone()),
             )
             .await
-            .map(|push_response| push_response.manifest_url)?)
+        {
+            Ok(response) => return Ok(response.manifest_digest),
+            Err(error) => error,
+        };
+
+        // oci-client 0.19 treats a SHA-512 response as a digest mismatch,
+        // even for an @sha512 destination. Allow the registry to use a
+        // different algorithm without weakening the integrity check: verify
+        // both digests against the canonical manifest bytes Client::push sent.
+        let mut body = Vec::new();
+        if let OciDistributionError::DigestError(DigestError::VerificationError {
+            expected,
+            actual,
+        }) = &error
+            && actual.starts_with("sha512:")
+            && reference.digest().is_none_or(|digest| digest == actual)
+            && manifest::OciManifest::Image(image_manifest)
+                .serialize(&mut serde_json::Serializer::with_formatter(
+                    &mut body,
+                    CanonicalFormatter::new(),
+                ))
+                .is_ok()
+            && *expected == format!("sha256:{}", hex::encode(Sha256::digest(&body)))
+            && *actual == format!("sha512:{}", hex::encode(Sha512::digest(&body)))
+        {
+            return Ok(actual.clone());
+        }
+
+        Err(error.into())
     }
 
     /// Fetch the manifest, its digest and container image configuration of the OCI object referenced by the given url.
@@ -402,23 +434,13 @@ impl PolicyFetcher for Registry {
 /// Builds an immutable OCI reference for the given image
 ///
 /// * `image ref`: the mutable image reference. For example: `ghcr.io/kubewarden/secure-policy:latest`
-/// * `manifest_url`: the URL of the manifest, as returned when doing a push operation. For example
-///   `https://ghcr.io/v2/kubewarden/secure-policy/manifests/sha256:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e`
-fn build_immutable_ref(image_ref: &str, manifest_url: &str) -> RegistryResult<String> {
-    let manifest_digest = manifest_url
-        .rsplit_once('/')
-        .map(|(_, digest)| digest.to_string())
-        .ok_or_else(|| {
-            RegistryError::BuildImmutableReferenceError(format!(
-                "Cannot extract manifest digest from the OCI registry response: {manifest_url}"
-            ))
-        })?;
-
-    let (digest, checksum) = manifest_digest.split_once(':').ok_or_else(|| {
+/// * `manifest_digest`: the digest of the pushed manifest, in `algorithm:checksum` form.
+fn build_immutable_ref(image_ref: &str, manifest_digest: &str) -> RegistryResult<String> {
+    let (algorithm, checksum) = manifest_digest.split_once(':').ok_or_else(|| {
         RegistryError::BuildImmutableReferenceError(format!("Invalid digest: {manifest_digest}"))
     })?;
 
-    let digest_valid = match digest {
+    let digest_valid = match algorithm {
         "sha256" => Ok(SHA256_DIGEST_RE.is_match(checksum)),
         "sha512" => Ok(SHA512_DIGEST_RE.is_match(checksum)),
         unknown => Err(RegistryError::BuildImmutableReferenceError(format!(
@@ -443,7 +465,7 @@ fn build_immutable_ref(image_ref: &str, manifest_url: &str) -> RegistryResult<St
         )
     };
     image_immutable_ref.push('@');
-    image_immutable_ref.push_str(&manifest_digest);
+    image_immutable_ref.push_str(manifest_digest);
 
     Ok(image_immutable_ref)
 }
@@ -529,49 +551,48 @@ mod tests {
 
     #[rstest(
         image_ref,
-        manifest_url,
+        manifest_digest,
         immutable_ref,
         case(
             "ghcr.io/kubewarden/secure-policy:latest",
-            "https://ghcr.io/v2/kubewarden/secure-policy/manifests/sha256:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
+            "sha256:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
             Ok(String::from("ghcr.io/kubewarden/secure-policy@sha256:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e")),
         ),
         case(
             "ghcr.io/kubewarden/secure-policy:latest",
-            "https://ghcr.io/v2/kubewarden/secure-policy/manifests/sha512:76ffb94a4cfdc6663b8a268d0c50685e1d2c87477b20f4b31fdff3f990af117b0943d16d0b6e2c197e8e3732876d317ef8bdfa1f82afdcd8ad0a1f62ba53653a",
+            "sha512:76ffb94a4cfdc6663b8a268d0c50685e1d2c87477b20f4b31fdff3f990af117b0943d16d0b6e2c197e8e3732876d317ef8bdfa1f82afdcd8ad0a1f62ba53653a",
             Ok(String::from("ghcr.io/kubewarden/secure-policy@sha512:76ffb94a4cfdc6663b8a268d0c50685e1d2c87477b20f4b31fdff3f990af117b0943d16d0b6e2c197e8e3732876d317ef8bdfa1f82afdcd8ad0a1f62ba53653a")),
         ),
         //// Error because invalid digest
         case::invalid_digest(
             "ghcr.io/kubewarden/secure-policy:latest",
-            "https://ghcr.io/v2/kubewarden/secure-policy/manifests/sha256:XYZ4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
+            "sha256:XYZ4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
             Err(RegistryError::BuildImmutableReferenceError("The digest of the returned manifest is not valid: sha256:XYZ4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e".to_owned())),
         ),
         //// Error because of shorter digest
         case::shorter_digest(
             "ghcr.io/kubewarden/secure-policy:latest",
-            "https://ghcr.io/v2/kubewarden/secure-policy/manifests/sha256:72b4569c",
+            "sha256:72b4569c",
             Err(RegistryError::BuildImmutableReferenceError("The digest of the returned manifest is not valid: sha256:72b4569c".to_owned())),
         ),
         //// Error because unknown algorithm
         case::unknown_algorithm(
             "ghcr.io/kubewarden/secure-policy:latest",
-            "https://ghcr.io/v2/kubewarden/secure-policy/manifests/sha384:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
+            "sha384:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
             Err(RegistryError::BuildImmutableReferenceError("unknown algorithm 'sha384' for manifest sha384:72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e".to_owned())),
         ),
-        // Error because invalid url format
-        case::invalid_url_format(
+        case::missing_algorithm(
             "ghcr.io/kubewarden/secure-policy:latest",
-            "not an url",
-            Err(RegistryError::BuildImmutableReferenceError("Cannot extract manifest digest from the OCI registry response: not an url".to_owned())),
+            "72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e",
+            Err(RegistryError::BuildImmutableReferenceError("Invalid digest: 72b4569c3daee67abeaa64192fb53895d0edb2d44fa6e1d9d4c5d3f8ece09f6e".to_owned())),
         )
     )]
-    fn test_extract_manifest_digest(
+    fn test_build_immutable_ref(
         image_ref: &str,
-        manifest_url: &str,
+        manifest_digest: &str,
         immutable_ref: RegistryResult<String>,
     ) {
-        let actual = build_immutable_ref(image_ref, manifest_url);
+        let actual = build_immutable_ref(image_ref, manifest_digest);
         match immutable_ref {
             Ok(r) => assert_eq!(r, actual.unwrap()),
             Err(RegistryError::BuildImmutableReferenceError(msg)) => {

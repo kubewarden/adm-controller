@@ -441,16 +441,21 @@ mod e2e {
         destination: &str,
         sources: &Sources,
     ) {
-        let result = registry
+        let pushed_reference = registry
             .push(policy, destination, Some(sources), None)
-            .await;
-        assert!(result.is_ok(), "did not expect this error: {:?}", result);
+            .await
+            .expect("failed to push policy")
+            .parse::<Reference>()
+            .expect("push returned an invalid reference");
 
         let result = registry.manifest(destination, Some(sources)).await;
         assert!(result.is_ok(), "did not expect this error: {:?}", result);
 
-        let result = registry.manifest_digest(destination, Some(sources)).await;
-        assert!(result.is_ok(), "did not expect this error: {:?}", result);
+        let digest = registry
+            .manifest_digest(destination, Some(sources))
+            .await
+            .expect("failed to fetch manifest digest");
+        assert_eq!(pushed_reference.digest(), Some(digest.as_str()));
 
         let result = registry
             .manifest_and_config(destination, Some(sources))
