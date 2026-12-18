@@ -3,9 +3,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use anyhow::Result;
 use policy_evaluator::policy_fetcher::{
     policy::Policy,
-    sigstore::trust::sigstore::SigstoreTrustRoot,
     sources::Sources,
-    verify::{Verifier, config::LatestVerificationConfig},
+    verify::{Verifier, config::LatestVerificationConfig, trust::BundleVerifier},
 };
 use tracing::{debug, info};
 
@@ -15,7 +14,7 @@ pub(crate) async fn verify(
     url: &str,
     sources: Option<&Sources>,
     verification_config: &LatestVerificationConfig,
-    sigstore_trust_root: Option<Arc<SigstoreTrustRoot>>,
+    sigstore_verifier: Option<Arc<BundleVerifier>>,
 ) -> Result<String> {
     debug!(
         policy = url,
@@ -23,7 +22,7 @@ pub(crate) async fn verify(
         ?verification_config,
         "Verifying policy"
     );
-    let verifier = Verifier::new(sources.cloned(), sigstore_trust_root).await?;
+    let verifier = Verifier::new(sources.cloned(), sigstore_verifier);
     let verified_manifest_digest = verifier.verify(url, verification_config).await?;
 
     info!("Policy successfully verified");
@@ -34,9 +33,8 @@ pub(crate) async fn verify_local_checksum(
     policy: &Policy,
     sources: Option<&Sources>,
     verified_manifest_digest: &str,
-    sigstore_trust_root: Option<Arc<SigstoreTrustRoot>>,
 ) -> Result<()> {
-    let verifier = Verifier::new(sources.cloned(), sigstore_trust_root).await?;
+    let verifier = Verifier::new(sources.cloned(), None);
     verifier
         .verify_local_file_checksum(policy, verified_manifest_digest)
         .await?;

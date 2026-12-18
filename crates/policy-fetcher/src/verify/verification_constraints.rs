@@ -1,724 +1,436 @@
-use std::{collections::BTreeMap, convert::TryFrom};
+use std::{cell::OnceCell, collections::BTreeMap};
 
-use sigstore::{
-    cosign::{
-        SignatureLayer,
-        signature_layers::{CertificateSignature, CertificateSubject},
-        verification_constraint::{AnnotationVerifier, PublicKeyVerifier, VerificationConstraint},
-    },
-    errors::{Result, SigstoreError},
-};
+use sigstore_verify::{SubjectAltName, Verifier, crypto::CertificateInfo, types::DerPublicKey};
 use tracing::debug;
+use url::Url;
 
-use crate::verify::{
-    config::Subject,
-    errors::{VerifyError, VerifyResult},
+use crate::{
+    registry::{CosignBundle, CosignSignatures},
+    verify::{
+        bundles,
+        config::{Signature, Subject},
+    },
 };
-
-/// Verification Constraint for public keys and annotations
-///
-/// This constraint ensures that the SignatureLayer contains both a signature
-/// matching the provided Public key, and  all the annotations specified.
-#[derive(Debug)]
-pub struct PublicKeyAndAnnotationsVerifier {
-    owner: Option<String>,
-    pub_key_verifier: PublicKeyVerifier,
-    annotation_verifier: Option<AnnotationVerifier>,
-}
-
-impl PublicKeyAndAnnotationsVerifier {
-    pub fn new(
-        owner: Option<&str>,
-        key: &str,
-        annotations: Option<&BTreeMap<String, String>>,
-    ) -> VerifyResult<Self> {
-        let pub_key_verifier = PublicKeyVerifier::try_from(key.as_bytes())?;
-        let annotation_verifier = annotations.map(|a| AnnotationVerifier {
-            annotations: a.to_owned(),
-        });
-
-        Ok(Self {
-            owner: owner.map(|r| r.to_owned()),
-            pub_key_verifier,
-            annotation_verifier,
-        })
-    }
-}
-
-impl VerificationConstraint for PublicKeyAndAnnotationsVerifier {
-    fn verify(&self, sl: &SignatureLayer) -> Result<bool> {
-        let outcome = if let Some(av) = &self.annotation_verifier {
-            self.pub_key_verifier.verify(sl)? && av.verify(sl)?
-        } else {
-            self.pub_key_verifier.verify(sl)?
-        };
-        if !outcome {
-            debug!(owner = ?&self.owner, "pubkey not satisfied");
-        }
-        Ok(outcome)
-    }
-}
-
-/// Verification Constraint for Generic Issuer
-///
-/// This constraint looks at the signature done in keyless mode and
-/// inspects its Subject.
-#[derive(Debug)]
-pub struct GenericIssuerSubjectVerifier {
-    issuer: String,
-    subject: Subject,
-    annotation_verifier: Option<AnnotationVerifier>,
-}
-
-impl GenericIssuerSubjectVerifier {
-    pub fn new(
-        issuer: &str,
-        subject: &Subject,
-        annotations: Option<&BTreeMap<String, String>>,
-    ) -> Self {
-        let annotation_verifier = annotations.map(|a| AnnotationVerifier {
-            annotations: a.to_owned(),
-        });
-
-        let s = match &subject {
-            Subject::Equal(_) => subject.clone(),
-            Subject::UrlPrefix(url) => {
-                let prefix = url.to_string();
-                if prefix.ends_with('/') {
-                    subject.clone()
-                } else {
-                    let u = url::Url::parse(format!("{prefix}/").as_str())
-                        .expect("This should never fail");
-                    Subject::UrlPrefix(u)
-                }
-            }
-        };
-
-        Self {
-            issuer: issuer.to_string(),
-            subject: s,
-            annotation_verifier,
-        }
-    }
-
-    fn verify_subject_equal(
-        &self,
-        expected: &str,
-        certificate_signature: &CertificateSignature,
-    ) -> bool {
-        let certificate_subject = match &certificate_signature.subject {
-            CertificateSubject::Email(e) => e,
-            CertificateSubject::Uri(u) => u,
-        };
-
-        let satisfied = Some(&self.issuer) == certificate_signature.issuer.as_ref()
-            && expected == certificate_subject;
-
-        if !satisfied {
-            debug!(
-                issuer = ?&self.issuer,
-                expected_value = ?expected,
-                current_value = %certificate_subject,
-                "SubjectEqual not satisfied"
-            );
-        }
-        satisfied
-    }
-
-    fn verify_subject_url_prefix(
-        &self,
-        prefix: &url::Url,
-        certificate_signature: &CertificateSignature,
-    ) -> bool {
-        let certificate_subject = match &certificate_signature.subject {
-            CertificateSubject::Email(e) => e,
-            CertificateSubject::Uri(u) => u,
-        };
-
-        let satisfied = Some(&self.issuer) == certificate_signature.issuer.as_ref()
-            && certificate_subject.starts_with(&prefix.to_string());
-
-        if !satisfied {
-            debug!(
-                issuer = ?&self.issuer,
-                expected_prefix = %prefix,
-                current_value = %certificate_subject,
-                "SubjectURLPrefix not satisfied"
-            );
-        }
-        satisfied
-    }
-}
-
-impl VerificationConstraint for GenericIssuerSubjectVerifier {
-    fn verify(&self, sl: &SignatureLayer) -> Result<bool> {
-        if sl.certificate_signature.is_none() {
-            return Ok(false);
-        }
-        let certificate_signature = sl.certificate_signature.as_ref().unwrap();
-
-        let basic_check = match &self.subject {
-            Subject::Equal(value) => self.verify_subject_equal(value, certificate_signature),
-            Subject::UrlPrefix(prefix) => {
-                self.verify_subject_url_prefix(prefix, certificate_signature)
-            }
-        };
-        let outcome = if let Some(av) = &self.annotation_verifier {
-            basic_check && av.verify(sl)?
-        } else {
-            basic_check
-        };
-        Ok(outcome)
-    }
-}
-
-/// Verification Constraint for Signatures produced by GitHub Actions
-///
-/// This constraint looks at the signature done in keyless mode by a
-/// Github Action and inspects its Subject.
-#[derive(Debug)]
-pub struct GitHubVerifier {
-    owner: String,
-    repo: Option<String>,
-    annotation_verifier: Option<AnnotationVerifier>,
-}
 
 const GITHUB_ACTION_ISSUER: &str = "https://token.actions.githubusercontent.com";
-const GITHUB_ACTION_SUBJECT_EXAMPLE: &str =
-    "https://github.com/octocat/example/.github/workflows/ci.yml@refs/tags/v0.1.0";
 
-impl GitHubVerifier {
-    pub fn new(
-        owner: &str,
-        repo: Option<&str>,
-        annotations: Option<&BTreeMap<String, String>>,
-    ) -> Self {
-        let annotation_verifier = annotations.map(|a| AnnotationVerifier {
-            annotations: a.to_owned(),
-        });
+type AuthenticationCell =
+    OnceCell<Result<bundles::AuthenticatedImageSignature, bundles::BundleVerificationError>>;
 
+/// The authentication results of one bundle that do not depend on a rule.
+/// Each cell is filled only when a rule needs it, and at most once per request.
+#[derive(Default)]
+struct BundleAuthentication {
+    /// The bundle checked as a Fulcio keyless signature, for any identity.
+    keyless: AuthenticationCell,
+    /// The bundle checked with its own signing certificate, for any public key.
+    pinned_certificate: AuthenticationCell,
+}
+
+pub(crate) struct RuleMatcher<'a> {
+    verifier: &'a Verifier,
+    discovered: &'a CosignSignatures,
+    // One entry per bundle.
+    authentication: Vec<BundleAuthentication>,
+}
+
+impl<'a> RuleMatcher<'a> {
+    pub(crate) fn new(verifier: &'a Verifier, discovered: &'a CosignSignatures) -> Self {
         Self {
-            owner: owner.to_string(),
-            repo: repo.map(|r| r.to_owned()),
-            annotation_verifier,
+            verifier,
+            discovered,
+            authentication: discovered
+                .bundles
+                .iter()
+                .map(|_| BundleAuthentication::default())
+                .collect(),
         }
     }
-}
 
-impl VerificationConstraint for GitHubVerifier {
-    fn verify(&self, sl: &SignatureLayer) -> Result<bool> {
-        if sl.certificate_signature.is_none() {
-            return Ok(false);
-        }
-        let certificate_signature = sl.certificate_signature.as_ref().unwrap();
-
-        // the certificate issuer must be provided and must match the one of GH Actions
-        match &certificate_signature.issuer {
-            None => return Ok(false),
-            Some(issuer) => {
-                if issuer != GITHUB_ACTION_ISSUER {
-                    debug!(
-                        expected_value = ?GITHUB_ACTION_ISSUER,
-                        current_value = ?issuer,
-                        "issuer not satisfied"
-                    );
-                    return Ok(false);
+    pub(crate) fn satisfies_rule(&self, rule: &Signature) -> bool {
+        let (key, annotations) = match rule {
+            Signature::PubKey {
+                key, annotations, ..
+            } => match DerPublicKey::from_pem(key) {
+                Ok(key) => (Some(key), annotations),
+                Err(error) => {
+                    debug!(%error, "cannot parse the configured public key");
+                    return false;
                 }
-            }
+            },
+            Signature::GenericIssuer { annotations, .. }
+            | Signature::GithubAction { annotations, .. } => (None, annotations),
         };
+        let empty = BTreeMap::new();
+        let annotations = annotations.as_ref().unwrap_or(&empty);
+        self.discovered
+            .bundles
+            .iter()
+            .zip(&self.authentication)
+            .any(|(candidate, authentication)| match &key {
+                Some(key) => self.matches_public_key(candidate, authentication, key, annotations),
+                None => self.matches_keyless(candidate, &authentication.keyless, rule, annotations),
+            })
+    }
 
-        // the certificate subject must be a valid github URI and not an email
-        let signature_subject = match &certificate_signature.subject {
-            CertificateSubject::Email(email) => {
-                debug!(
-                    expected_value = ?GITHUB_ACTION_SUBJECT_EXAMPLE,
-                    current_value = ?email,
-                    "subject not satisfied, expected URI, got email instead"
-                );
-                return Ok(false);
-            }
-            CertificateSubject::Uri(u) => u,
-        };
-        GitHubRepo::try_from(signature_subject.as_str()).map_err(|_|
-            SigstoreError::VerificationConstraintError(format!("The certificate subject url doesn't seem a GitHub valid one, despite the issuer being the GitHub Action one: {signature_subject}")))?;
-
-        // the certificate github_workflow_extension must be there and correctly constructed
-        let github_workflow_repository = certificate_signature.github_workflow_repository.as_ref()
-            .ok_or_else(|| SigstoreError::VerificationConstraintError("The certificate is missing the github_workflow_repository extension despite being a GitHub Action one".to_string()))?;
-
-        let signature_repo = GitHubRepo::try_from(format!("https://github.com/{github_workflow_repository}").as_str())
-            .map_err(|_|
-            SigstoreError::VerificationConstraintError(format!("The certificate doesn't have a valid github_workflow_repository extension, despite the issuer being the GitHub Action one: {github_workflow_repository}")))?;
-
-        if signature_repo.owner != self.owner {
-            debug!(
-                expected_value = ?self.owner,
-                current_value = ?signature_repo.owner,
-                "repo owner not satisfied"
+    fn matches_public_key(
+        &self,
+        candidate: &CosignBundle,
+        authentication: &BundleAuthentication,
+        key: &DerPublicKey,
+        annotations: &BTreeMap<String, String>,
+    ) -> bool {
+        // A bundle with a signing certificate is checked without the key. The rule's key is
+        // then compared with the certificate's key, thus one check serves every key rule.
+        if candidate.bundle.signing_certificate().is_some() {
+            return self.matches_pinned_certificate(
+                candidate,
+                &authentication.pinned_certificate,
+                key,
+                annotations,
             );
-            return Ok(false);
         }
+        // Without a certificate, the key is part of the cryptographic check itself.
+        let result = bundles::verify_public_key(
+            self.verifier,
+            &self.discovered.manifest_digest,
+            &candidate.bundle,
+            key.clone(),
+            false,
+            annotations,
+        );
+        match result {
+            Ok(_) => true,
+            Err(error) => {
+                debug!(digest = %candidate.layer.digest, %error, "signature rule did not match bundle");
+                false
+            }
+        }
+    }
 
-        if let Some(repo) = &self.repo
-            && &signature_repo.repo != repo
+    fn matches_pinned_certificate(
+        &self,
+        candidate: &CosignBundle,
+        pinned_certificate: &AuthenticationCell,
+        key: &DerPublicKey,
+        annotations: &BTreeMap<String, String>,
+    ) -> bool {
+        let digest = &self.discovered.manifest_digest;
+        let authenticated = match pinned_certificate.get_or_init(|| {
+            bundles::authenticate_pinned_certificate(self.verifier, digest, &candidate.bundle)
+        }) {
+            Ok(authenticated) => authenticated,
+            Err(error) => {
+                debug!(digest = %candidate.layer.digest, %error, "certificate bundle authentication failed");
+                return false;
+            }
+        };
+        if !authenticated
+            .certificate()
+            .is_some_and(|cert| &cert.public_key == key)
         {
-            debug!(
-                expected_value = ?repo,
-                current_value = ?signature_repo.repo,
-                "repo not satisfied"
-            );
-            return Ok(false);
+            debug!(digest = %candidate.layer.digest, "public key rule did not match: key mismatch");
+            return false;
         }
+        if !authenticated.matches_annotations(annotations) {
+            debug!(digest = %candidate.layer.digest, "public key rule did not match: annotations mismatch");
+            return false;
+        }
+        true
+    }
 
-        let outcome = if let Some(av) = &self.annotation_verifier {
-            av.verify(sl)?
-        } else {
-            true
+    fn matches_keyless(
+        &self,
+        candidate: &CosignBundle,
+        keyless: &AuthenticationCell,
+        rule: &Signature,
+        annotations: &BTreeMap<String, String>,
+    ) -> bool {
+        let digest = &self.discovered.manifest_digest;
+        let authenticated = match keyless
+            .get_or_init(|| bundles::authenticate_keyless(self.verifier, digest, &candidate.bundle))
+        {
+            Ok(authenticated) => authenticated,
+            Err(error) => {
+                debug!(digest = %candidate.layer.digest, %error, "keyless bundle authentication failed");
+                return false;
+            }
         };
-        Ok(outcome)
-    }
-}
-
-struct GitHubRepo {
-    pub owner: String,
-    pub repo: String,
-}
-
-impl TryFrom<&str> for GitHubRepo {
-    type Error = VerifyError;
-
-    fn try_from(u: &str) -> std::result::Result<Self, Self::Error> {
-        let u = url::Url::parse(u).map_err(|e| {
-            VerifyError::GithubUrlParserError(format!("Cannot parse github url: {e}"))
-        })?;
-        if u.host_str() != Some("github.com") {
-            return Err(VerifyError::GithubUrlParserError(
-                "Not a GitHub url: host doesn't match".to_owned(),
-            ));
+        if !authenticated.matches_annotations(annotations) {
+            debug!(digest = %candidate.layer.digest, "keyless rule did not match: annotations mismatch");
+            return false;
         }
-        let mut segments = u.path_segments().ok_or_else(|| {
-            VerifyError::GithubUrlParserError(
-                "Cannot parse GitHub url: no path segments".to_owned(),
-            )
-        })?;
-        let owner = segments.next().ok_or_else(|| {
-            VerifyError::GithubUrlParserError("cannot parse github url: owner not found".to_owned())
-        })?;
-        let repo = segments.next().ok_or_else(|| {
-            VerifyError::GithubUrlParserError("cannot parse github url: repo not found".to_owned())
-        })?;
-
-        Ok(GitHubRepo {
-            owner: owner.to_string(),
-            repo: repo.to_string(),
-        })
+        let identity_matches = authenticated
+            .certificate()
+            .is_some_and(|cert| matches_identity(rule, cert));
+        if !identity_matches {
+            debug!(digest = %candidate.layer.digest, "keyless rule did not match: identity mismatch");
+        }
+        identity_matches
     }
+}
+
+fn matches_identity(rule: &Signature, cert: &CertificateInfo) -> bool {
+    match rule {
+        Signature::GenericIssuer { issuer, subject, .. } => {
+            cert.issuer.as_ref() == Some(issuer) && cert.identity.as_ref().is_some_and(|identity| match subject {
+                Subject::Equal(expected) => expected == identity.as_str(),
+                Subject::UrlPrefix(prefix) => matches!(identity, SubjectAltName::Uri(uri) if matches_url_prefix(prefix, uri)),
+            })
+        }
+        Signature::GithubAction { owner, repo, .. } => {
+            if cert.issuer.as_deref() != Some(GITHUB_ACTION_ISSUER)
+                || !matches!(&cert.identity, Some(SubjectAltName::Uri(uri)) if github_path(uri).is_some_and(|parts| parts.len() >= 2))
+            {
+                return false;
+            }
+            // A reusable workflow's subject can point at a different repository.
+            // Match the source repository claim, not the repository in the SAN.
+            let claims = &cert.ci_claims;
+            let source = if let Some(uri) = &claims.source_repository_uri {
+                github_path(uri)
+            } else {
+                claims.deprecated_github.workflow_repository.as_ref().and_then(|path| github_path(&format!("https://github.com/{path}")))
+            };
+            matches!(source.as_deref(), Some([actual_owner, actual_repo]) if actual_owner == owner && repo.as_ref().is_none_or(|repo| repo == actual_repo))
+        }
+        Signature::PubKey { .. } => false,
+    }
+}
+
+fn matches_url_prefix(prefix: &Url, uri: &str) -> bool {
+    let mut prefix = prefix.clone();
+    if !prefix.path().ends_with('/') {
+        prefix.set_path(&format!("{}/", prefix.path()));
+    }
+    uri.starts_with(prefix.as_str())
+}
+
+fn github_path(uri: &str) -> Option<Vec<String>> {
+    let url = Url::parse(uri).ok()?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("github.com")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    Some(
+        url.path_segments()?
+            .filter(|segment| !segment.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use sigstore::cosign::{
-        payload::simple_signing::SimpleSigning, signature_layers::CertificateSignature,
-    };
+    use serde_json::json;
+    use sigstore_verify::trust_root::{SIGSTORE_PRODUCTION_TRUSTED_ROOT, TrustedRoot};
 
     use super::*;
 
-    fn build_signature_layers_pub_key<'a>() -> (&'a str, SignatureLayer) {
-        // All this data has been taken by looking at real artifacts produced by
-        // a `cosign sign` done using a private key.
-
-        // The actual cosign public key as generated by `cosign generate-key-pair`
-        let pub_key: &'a str = r#"-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELKhD7F5OKy77Z582Y6h0u1J3GNA+
-kvUsh4eKpd1lwkDAzfFDs7yXEExsEkPPuiQJBelDT68n7PDIWB/QEY7mrA==
------END PUBLIC KEY-----"#;
-
-        // This data is obtained by looking at the signature produced by `cosign sign`
-        //
-        // The signature is obtained by doing the following commands:
-        //
-        // Assuming the image is registry-testing.svc.lan/busybox, the signature
-        // can be obtained by doing:
-        // crane manifest $(cosign triangulate registry-testing.svc.lan/busybox) | jq -r '.layers[0].annotations."dev.cosignproject.cosign/signature"'
-        //
-        // The raw_data can be found by doing:
-        // DIGEST=$(crane manifest $(cosign triangulate registry-testing.svc.lan/busybox) | jq -r '.layers[0].digest')
-        // crane blob registry-testing.svc.lan/busybox@${DIGEST}
-        let raw_data = r#"{"critical":{"identity":{"docker-reference":"registry-testing.svc.lan/busybox"},"image":{"docker-manifest-digest":"sha256:f3cfc9d0dbf931d3db4685ec659b7ac68e2a578219da4aae65427886e649b06b"},"type":"cosign container image signature"},"optional":null}"#;
-        let raw_data = raw_data.as_bytes().to_vec();
-        let signature = "MEYCIQDWWxPQa3XFUsPbyTY+n+bZu/6Pwhg5WwyYDQtEfQho9wIhAPkKW7eub8b7BX+YbbRac8TwwIrK5KxvdtQ6NuoD+ivW".to_string();
-
-        let simple_signing: SimpleSigning =
-            serde_json::from_slice(&raw_data).expect("Cannot deserialize SimpleSigning");
-
-        (
-            pub_key,
-            SignatureLayer {
-                simple_signing,
-                oci_digest: "not relevant".to_string(),
-                certificate_signature: None,
-                bundle: None,
-                signature: Some(signature),
-                raw_data,
-            },
-        )
+    #[rstest]
+    #[case("https://github.com/org/repo", true)]
+    #[case("https://github.com/org/repo/.github/workflows/release.yml@main", true)]
+    #[case("https://github.com.evil.example/org/repo", false)]
+    #[case("https://evil@github.com/org/repo", false)]
+    #[case("http://github.com/org/repo", false)]
+    fn accepts_github_urls(#[case] uri: &str, #[case] expected: bool) {
+        assert_eq!(github_path(uri).is_some(), expected);
     }
 
-    fn build_signature_layers_keyless(
-        issuer: Option<String>,
-        subject: CertificateSubject,
-        github_workflow_repository: Option<String>,
-    ) -> SignatureLayer {
-        let pub_key = r#"-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELKhD7F5OKy77Z582Y6h0u1J3GNA+
-kvUsh4eKpd1lwkDAzfFDs7yXEExsEkPPuiQJBelDT68n7PDIWB/QEY7mrA==
------END PUBLIC KEY-----"#;
-        let verification_key =
-            sigstore::crypto::CosignVerificationKey::try_from_pem(pub_key.as_bytes())
-                .expect("Cannot create CosignVerificationKey");
+    fn release_certificate() -> CertificateInfo {
+        let bundle = sigstore_verify::types::Bundle::from_json(include_str!(
+            "../../tests/test_data/sigstore-rust/policy.sigstore.json"
+        ))
+        .expect("parse the release bundle");
+        sigstore_verify::crypto::parse_certificate_info(
+            bundle.signing_certificate().expect("release certificate"),
+        )
+        .expect("parse the release certificate")
+    }
 
-        let raw_data = r#"{"critical":{"identity":{"docker-reference":"registry-testing.svc.lan/kubewarden/disallow-service-nodeport"},"image":{"docker-manifest-digest":"sha256:5f481572d088dc4023afb35fced9530ced3d9b03bf7299c6f492163cb9f0452e"},"type":"cosign container image signature"},"optional":null}"#;
-        let raw_data = raw_data.as_bytes().to_vec();
-        let signature = "MEUCIGqWScz7s9aP2sGXNFKeqivw3B6kPRs56AITIHnvd5igAiEA1kzbaV2Y5yPE81EN92NUFOl31LLJSvwsjFQ07m2XqaA=".to_string();
+    #[test]
+    fn keyless_authentication_is_cached_separately_from_rule_matches() {
+        let root = TrustedRoot::from_json(SIGSTORE_PRODUCTION_TRUSTED_ROOT)
+            .expect("parse the public Sigstore trust root");
+        let verifier = Verifier::new(&root).expect("load public Sigstore trust material");
+        let bundle = sigstore_verify::types::Bundle::from_json(include_str!(
+            "../../tests/test_data/sigstore-rust/policy.sigstore.json"
+        ))
+        .expect("parse the release bundle");
+        let discovered = CosignSignatures {
+            manifest_digest:
+                "sha256:8b87332e6eacf1bf1ea3a812e42f5467db69f5c4820956fb0b27e9bca383d0e0".to_owned(),
+            bundles: vec![CosignBundle {
+                layer: serde_json::from_value(json!({
+                    "digest": "sha256:fixture",
+                    "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+                    "size": 1,
+                }))
+                .expect("parse the layer descriptor"),
+                bundle,
+            }],
+        };
+        let matcher = RuleMatcher::new(&verifier, &discovered);
+        assert!(matcher.authentication[0].keyless.get().is_none());
 
-        let simple_signing: SimpleSigning =
-            serde_json::from_slice(&raw_data).expect("Cannot deserialize SimpleSigning");
+        let rule = |owner: &str, annotations| Signature::GithubAction {
+            owner: owner.to_owned(),
+            repo: Some("pod-privileged-policy".to_owned()),
+            annotations,
+        };
+        assert!(!matcher.satisfies_rule(&rule(
+            "kubewarden",
+            Some(BTreeMap::from([("missing".to_owned(), "value".to_owned())])),
+        )));
+        // The cell is filled once. A later rule must reuse the same stored value: the same
+        // address proves that the cryptographic verification did not run again.
+        let first = matcher.authentication[0]
+            .keyless
+            .get()
+            .expect("the bundle is authenticated");
+        assert!(first.is_ok());
+        let first_address = std::ptr::from_ref(first);
+        assert!(!matcher.satisfies_rule(&rule("wrong-owner", None)));
+        assert!(matcher.satisfies_rule(&rule("kubewarden", None)));
+        assert!(std::ptr::eq(
+            first_address,
+            matcher.authentication[0]
+                .keyless
+                .get()
+                .expect("the bundle stays authenticated")
+        ));
 
-        let certificate_signature = Some(CertificateSignature {
-            verification_key,
-            issuer,
-            subject,
-            github_workflow_trigger: None,
-            github_workflow_sha: None,
-            github_workflow_name: None,
-            github_workflow_repository,
-            github_workflow_ref: None,
-        });
+        let mut discovered = discovered;
+        discovered.manifest_digest = format!("sha256:{}", "00".repeat(32));
+        let matcher = RuleMatcher::new(&verifier, &discovered);
+        assert!(!matcher.satisfies_rule(&rule("kubewarden", None)));
+        assert!(matches!(
+            matcher.authentication[0].keyless.get(),
+            Some(Err(_))
+        ));
+    }
 
-        SignatureLayer {
-            simple_signing,
-            oci_digest: "not relevant".to_string(),
-            certificate_signature,
-            bundle: None,
-            signature: Some(signature),
-            raw_data,
+    #[tokio::test]
+    async fn pinned_certificate_authentication_is_shared_by_public_key_rules() {
+        // A P-256 key that did not sign the fixture.
+        const OTHER_KEY: &str = "-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9WufB1Q04qMJqD+FgDhJ/uYaiE4P
+LzPJOEyzVjBOl1cdNVXNqpRNwPK4R/6Es69ZbT0ap6HUPXwBTRLI5JMTOg==
+-----END PUBLIC KEY-----
+";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/test_data/sigstore-rust/tsa-trust-config.json");
+        let temp_dir = tempfile::tempdir().expect("create a temporary directory");
+        let verifier = crate::verify::trust::load_bundle_verifier(Some(&path), temp_dir.path())
+            .await
+            .expect("load the private TSA trust material");
+        let bundle = sigstore_verify::types::Bundle::from_json(include_str!(
+            "../../tests/test_data/sigstore-rust/private-certificate.sigstore.json"
+        ))
+        .expect("parse the private certificate bundle");
+        let discovered = CosignSignatures {
+            manifest_digest:
+                "sha256:8b87332e6eacf1bf1ea3a812e42f5467db69f5c4820956fb0b27e9bca383d0e0".to_owned(),
+            bundles: vec![CosignBundle {
+                layer: serde_json::from_value(json!({
+                    "digest": "sha256:fixture",
+                    "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+                    "size": 1,
+                }))
+                .expect("parse the layer descriptor"),
+                bundle,
+            }],
+        };
+        let matcher = RuleMatcher::new(&verifier, &discovered);
+        let rule = |key: &str, annotation: &str| Signature::PubKey {
+            owner: None,
+            key: key.to_owned(),
+            annotations: Some(BTreeMap::from([(
+                "fixture".to_owned(),
+                annotation.to_owned(),
+            )])),
+        };
+        let signer = include_str!("../../tests/test_data/sigstore-rust/managed.pub");
+
+        assert!(!matcher.satisfies_rule(&rule(OTHER_KEY, "private-certificate")));
+        let first = matcher.authentication[0]
+            .pinned_certificate
+            .get()
+            .expect("the certificate bundle is authenticated");
+        assert!(first.is_ok());
+        let first_address = std::ptr::from_ref(first);
+        assert!(!matcher.satisfies_rule(&rule(signer, "other-value")));
+        assert!(matcher.satisfies_rule(&rule(signer, "private-certificate")));
+        // The same stored value proves that the cryptographic verification ran only once.
+        assert!(std::ptr::eq(
+            first_address,
+            matcher.authentication[0]
+                .pinned_certificate
+                .get()
+                .expect("the certificate bundle stays authenticated")
+        ));
+        assert!(matcher.authentication[0].keyless.get().is_none());
+    }
+
+    #[test]
+    fn generic_issuer_requires_both_issuer_and_subject() {
+        let cert = release_certificate();
+        let subject = cert
+            .identity
+            .as_ref()
+            .expect("certificate identity")
+            .as_str();
+        let issuer = cert.issuer.as_deref().expect("certificate issuer");
+        for (issuer, subject, expected) in [
+            (issuer, subject, true),
+            ("https://example.com", subject, false),
+            (issuer, "https://github.com/kubewarden/other", false),
+        ] {
+            let rule = Signature::GenericIssuer {
+                issuer: issuer.to_owned(),
+                subject: Subject::Equal(subject.to_owned()),
+                annotations: None,
+            };
+            assert_eq!(matches_identity(&rule, &cert), expected);
         }
     }
 
     #[test]
-    fn test_public_key_and_annotation_verifier() {
-        let (pub_key, sl) = build_signature_layers_pub_key();
-
-        let vc = PublicKeyAndAnnotationsVerifier::new(None, pub_key, None)
-            .expect("Cannot create verification constraint");
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-
-        let mut annotations: BTreeMap<String, String> = BTreeMap::new();
-        annotations.insert("key1".into(), "value2".into());
-
-        let vc = PublicKeyAndAnnotationsVerifier::new(None, pub_key, Some(&annotations))
-            .expect("Cannot create verification constraint");
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
+    fn github_rule_uses_the_source_repository_and_requires_the_github_issuer() {
+        let mut cert = release_certificate();
+        let rule = Signature::GithubAction {
+            owner: "kubewarden".to_owned(),
+            repo: Some("pod-privileged-policy".to_owned()),
+            annotations: None,
+        };
+        assert!(matches_identity(&rule, &cert));
+        cert.ci_claims.source_repository_uri = None;
+        cert.ci_claims.deprecated_github.workflow_repository =
+            Some("kubewarden/pod-privileged-policy".to_owned());
+        assert!(matches_identity(&rule, &cert));
+        cert.ci_claims.source_repository_uri =
+            Some("https://github.com/kubewarden/other".to_owned());
+        assert!(!matches_identity(&rule, &cert));
+        cert.ci_claims.source_repository_uri = None;
+        cert.issuer = Some("https://example.com".to_owned());
+        assert!(!matches_identity(&rule, &cert));
     }
 
     #[test]
-    fn test_generic_issuer_subject_equal_reject_because_no_signature() {
-        let (_, sl) = build_signature_layers_pub_key();
-
-        let issuer = "https://github.com/login/oauth";
-        let subject_str = "user@provider.com";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_generic_issuer_subject_equal_valid() {
-        // works with interactive signatures -> email subject
-        let issuer = "https://github.com/login/oauth";
-        let subject_str = "user@provider.com";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let certificate_subject = CertificateSubject::Email(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-
-        // works with non-interactive signatures -> url subject
-        let issuer = "https://token.actions.githubusercontent.com";
-        let subject_str = "https://github.com/kubewarden/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let certificate_subject = CertificateSubject::Uri(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-
-        // works with interactive signatures -> email subject
-        let issuer = "https://github.com/login/oauth";
-        let subject_str = "user@provider.com";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let certificate_subject = CertificateSubject::Email(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-    }
-
-    #[test]
-    fn test_generic_issuer_subject_equal_fail_because_of_annotations() {
-        let issuer = "https://github.com/login/oauth";
-        let subject_str = "user@provider.com";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let certificate_subject = CertificateSubject::Email(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        let mut annotations: BTreeMap<String, String> = BTreeMap::new();
-        annotations.insert("key1".into(), "value1".into());
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, Some(&annotations));
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_generic_issuer_subject_equal_fail_because_of_issuer() {
-        let issuer = "https://github.com/login/oauth";
-        let subject_str = "user@provider.com";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let certificate_subject = CertificateSubject::Email(subject_str.to_string());
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-
-        // a signature without issuer - could happen with early signatures of cosign
-        let sl = build_signature_layers_keyless(None, certificate_subject.clone(), None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-
-        // a signature with a different issuer
-        let sl = build_signature_layers_keyless(
-            Some("another issuer".to_string()),
-            certificate_subject,
-            None,
-        );
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_generic_issuer_subject_equal_fail_because_of_subject() {
-        let issuer = "https://github.com/login/oauth";
-        let subject_str = "user@provider.com";
-        let subject = Subject::Equal(subject_str.to_string());
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-
-        let another_subject = CertificateSubject::Email("alice@provider.com".to_string());
-        let sl = build_signature_layers_keyless(Some(issuer.to_string()), another_subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_generic_issuer_subject_url_prefix_valid() {
-        let issuer = "https://token.actions.githubusercontent.com";
-        let subject_str = "https://github.com/kubewarden/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main";
-        let prefix = url::Url::parse("https://github.com/kubewarden/policy-secure-pod-images/")
-            .expect("Cannot build url prefix");
-        let subject = Subject::UrlPrefix(prefix);
-
-        let certificate_subject = CertificateSubject::Uri(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-    }
-
-    #[test]
-    fn test_generic_issuer_subject_url_prefix_prevent_abuses() {
-        // signature done inside of `kubewarden-hacker` organization, but we trust only `kubewarden`
-        // org
-
-        let issuer = "https://token.actions.githubusercontent.com";
-        let subject_str = "https://github.com/kubewarden-hacker/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main";
-        let certificate_subject = CertificateSubject::Uri(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        // It has a trailing `/`
-        let prefix =
-            url::Url::parse("https://github.com/kubewarden/").expect("Cannot build url prefix");
-        let subject = Subject::UrlPrefix(prefix);
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-
-        // It doesn't have a trailing `/` -> this is automatically added
-        let prefix =
-            url::Url::parse("https://github.com/kubewarden").expect("Cannot build url prefix");
-        let subject = Subject::UrlPrefix(prefix);
-        let vc = GenericIssuerSubjectVerifier::new(issuer, &subject, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[rstest(
-        url,
-        owner,
-        repo,
-        case(
-            "https://github.com/flavio/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main",
-            Some("flavio"),
-            Some("policy-secure-pod-images"),
-        ),
-        case("https://example.com", None, None,),
-        case("https://github.com", None, None,),
-        case("https://github.com/kubewarden", None, None,),
-        case(
-            "https://github.com/kubewarden/policy",
-            Some("kubewarden"),
-            Some("policy"),
-        )
-    )]
-    fn github_repo_parser(url: &str, owner: Option<&str>, repo: Option<&str>) {
-        let gh = GitHubRepo::try_from(url);
-        assert!(
-            owner.is_none() == repo.is_none(),
-            "wrong input for the test case"
-        );
-
-        match gh {
-            Err(VerifyError::GithubUrlParserError(_)) => {
-                assert!(owner.is_none(), "Didn't expect an error")
-            }
-            Ok(gh) => {
-                assert!(owner.is_some(), "An error was expected");
-                assert_eq!(gh.owner, owner.unwrap(), "Didn't get the expected owner");
-                assert_eq!(gh.repo, repo.unwrap(), "Didn't get the expected repo");
-            }
-            Err(_) => panic!("Invalid error"),
-        }
-    }
-
-    #[test]
-    fn test_github_verifier_reject_because_no_signature() {
-        let (_, sl) = build_signature_layers_pub_key();
-
-        let vc = GitHubVerifier::new("kubewarden", Some("policy"), None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_github_verifier_success() {
-        let issuer = "https://token.actions.githubusercontent.com";
-        let subject_str = "https://github.com/kubewarden/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main";
-        let github_workflow_repository = "octocat/policy-secure-pod-images";
-
-        let certificate_subject = CertificateSubject::Uri(subject_str.to_string());
-
-        let sl = build_signature_layers_keyless(
-            Some(issuer.to_string()),
-            certificate_subject,
-            Some(github_workflow_repository.to_string()),
-        );
-
-        // check specifically this owner/repo
-        let vc = GitHubVerifier::new("octocat", Some("policy-secure-pod-images"), None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-
-        // anything from this owner is fine
-        let vc = GitHubVerifier::new("octocat", None, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(is_verified);
-    }
-
-    #[test]
-    fn test_github_verifier_reject() {
-        // we must fail if the github_workflow_repository doesn't match the
-        // owner and repo of the verifier, regardless of subject. This is
-        // specially important when people consume GHA reusable workflows.
-        let issuer = "https://token.actions.githubusercontent.com";
-        let subject_str = "https://github.com/kubewarden/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main";
-        let github_workflow_repository = "octocat/policy-secure-pod-images";
-
-        let certificate_subject = CertificateSubject::Uri(subject_str.to_string());
-
-        let sl = build_signature_layers_keyless(
-            Some(issuer.to_string()),
-            certificate_subject,
-            Some(github_workflow_repository.to_string()),
-        );
-
-        // check specifically this owner/repo
-        let vc = GitHubVerifier::new("kubewarden", Some("psp-one"), None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-
-        // anything from this owner is fine
-        let vc = GitHubVerifier::new("kubewarden-tests", None, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_github_verifier_reject_because_issuer_url_is_wrong() {
-        let issuer = "https://google.com";
-        let subject_str = "https://github.com/kubewarden/policy-secure-pod-images/.github/workflows/release.yml@refs/heads/main";
-        let github_workflow_repository = "octocat/policy-secure-pod-images";
-
-        let certificate_subject = CertificateSubject::Uri(subject_str.to_string());
-
-        let sl = build_signature_layers_keyless(
-            Some(issuer.to_string()),
-            certificate_subject,
-            Some(github_workflow_repository.to_string()),
-        );
-
-        let vc = GitHubVerifier::new("kubewarden", None, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
-    }
-
-    #[test]
-    fn test_github_verifier_reject_because_certificate_subject_does_not_have_url() {
-        // it must have URL, as this is a GH Actions signature
-        let issuer = "https://token.actions.githubusercontent.com";
-        let subject_str = "octocat@example.com";
-
-        let certificate_subject = CertificateSubject::Email(subject_str.to_string());
-
-        let sl =
-            build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject, None);
-
-        let vc = GitHubVerifier::new("kubewarden", None, None);
-        let is_verified = vc.verify(&sl).expect("Should have been successful");
-        assert!(!is_verified);
+    fn url_prefix_requires_a_path_boundary() {
+        let prefix = Url::parse("https://github.com/org").expect("valid URL prefix");
+        assert!(matches_url_prefix(&prefix, "https://github.com/org/policy"));
+        assert!(!matches_url_prefix(&prefix, "https://github.com/other"));
+        assert!(!matches_url_prefix(
+            &prefix,
+            "https://github.com/org-lookalike/policy"
+        ));
     }
 }

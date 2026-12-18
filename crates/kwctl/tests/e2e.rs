@@ -1833,12 +1833,22 @@ fn test_annotate_unreadable_existing_metadata(
     }
 }
 
-#[rstest]
-#[case::show_signatures(true)]
-#[case::hide_signatures(false)]
-fn test_inspect_policy_yml_output(#[case] show_signatures: bool) {
-    let uri = "registry://ghcr.io/kubewarden/tests/pod-privileged:v0.2.5";
+const MODERN_SIGNED_POLICY: &str = "registry://ghcr.io/kubewarden/policies/pod-privileged@sha256:8b87332e6eacf1bf1ea3a812e42f5467db69f5c4820956fb0b27e9bca383d0e0";
+const LEGACY_SIGNED_POLICY: &str = "registry://ghcr.io/kubewarden/tests/pod-privileged:v0.2.5";
 
+#[rstest]
+#[case::modern_signature(
+    MODERN_SIGNED_POLICY,
+    true,
+    Some("sha256:a684ee32c02d4feb19ba5789f7cec682f02fd2f77d5708fd241b6329b002fd2f")
+)]
+#[case::legacy_signature(LEGACY_SIGNED_POLICY, true, None)]
+#[case::hide_signatures(MODERN_SIGNED_POLICY, false, None)]
+fn test_inspect_policy_yml_output(
+    #[case] uri: &str,
+    #[case] show_signatures: bool,
+    #[case] expected_digest: Option<&str>,
+) {
     let tempdir = tempdir().unwrap();
 
     let mut cmd = setup_command(tempdir.path());
@@ -1857,7 +1867,23 @@ fn test_inspect_policy_yml_output(#[case] show_signatures: bool) {
     cmd.assert().success();
     let report: serde_yaml::Mapping = serde_yaml::from_slice(&cmd.assert().get_output().stdout)
         .expect("a valid yaml document was expected");
-    assert_eq!(show_signatures, report.contains_key("signatures"))
+    let signatures = report.get("signatures");
+    if !show_signatures {
+        assert_eq!(signatures, None);
+        return;
+    }
+    let signatures = signatures
+        .and_then(serde_yaml::Value::as_sequence)
+        .expect("a signature list even if no supported signatures were found");
+    if let Some(expected_digest) = expected_digest {
+        assert!(
+            signatures
+                .iter()
+                .any(|entry| entry["digest"].as_str() == Some(expected_digest))
+        );
+    } else {
+        assert_eq!(signatures.len(), 0);
+    }
 }
 
 #[test]

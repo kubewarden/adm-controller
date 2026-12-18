@@ -8,13 +8,11 @@ use anyhow::{Result, anyhow};
 use policy_evaluator::{
     policy_fetcher,
     policy_fetcher::{
-        sigstore,
         sources::Sources,
-        verify::{Verifier, config::LatestVerificationConfig},
+        verify::{Verifier, config::LatestVerificationConfig, trust::BundleVerifier},
     },
     policy_metadata::Metadata,
 };
-use sigstore::trust::sigstore::SigstoreTrustRoot;
 use tracing::{debug, error, info};
 
 use crate::config::PolicyOrPolicyGroup;
@@ -26,34 +24,22 @@ pub(crate) type FetchedPolicies = HashMap<String, Result<PathBuf>>;
 
 /// Handles download and verification of policies
 pub(crate) struct Downloader {
-    verifier: Option<Verifier>,
+    verifier: Verifier,
     sources: Option<Sources>,
     enable_http_policies: bool,
 }
 
 impl Downloader {
-    /// Create a new instance of Downloader
-    ///
-    /// **Warning:** this needs network connectivity because the constructor
-    /// fetches Fulcio and Rekor data from the official TUF repository of
-    /// sigstore.
-    pub async fn new(
+    pub fn new(
         sources: Option<Sources>,
-        manual_root: Option<Arc<SigstoreTrustRoot>>,
+        sigstore_verifier: Option<Arc<BundleVerifier>>,
         enable_http_policies: bool,
-    ) -> Result<Self> {
-        let verifier = if let Some(manual_root) = manual_root {
-            info!("Fetching sigstore data from remote TUF repository");
-            Some(create_verifier(sources.clone(), manual_root).await?)
-        } else {
-            None
-        };
-
-        Ok(Downloader {
-            verifier,
+    ) -> Self {
+        Downloader {
+            verifier: Verifier::new(sources.clone(), sigstore_verifier),
             sources,
             enable_http_policies,
-        })
+        }
     }
 
     /// Download all the policies to the given destination
@@ -74,11 +60,6 @@ impl Downloader {
             status = "init",
             "policies download",
         );
-
-        let verification_config = verification_config.unwrap_or(&LatestVerificationConfig {
-            all_of: None,
-            any_of: None,
-        });
 
         // The same WebAssembly module can be referenced by multiple policies,
         // there's no need to keep downloading and verifying it
@@ -105,23 +86,24 @@ impl Downloader {
 
             let mut verified_manifest_digest: Option<String> = None;
 
-            if let Some(ver) = self.verifier.as_ref() {
+            if let Some(verification_config) = verification_config {
                 info!(
                     policy = name.as_str(),
                     "verifying policy authenticity and integrity using sigstore"
                 );
-                verified_manifest_digest = match ver.verify(policy_url, verification_config).await {
-                    Ok(d) => Some(d),
-                    Err(e) => {
-                        error!(policy = name.as_str(), error =?e, "policy cannot be verified");
-                        fetched_policies.insert(
-                            policy_url.to_owned(),
-                            Err(anyhow!("Policy '{}' cannot be verified: {}", name, e)),
-                        );
+                verified_manifest_digest =
+                    match self.verifier.verify(policy_url, verification_config).await {
+                        Ok(d) => Some(d),
+                        Err(e) => {
+                            error!(policy = name.as_str(), error =?e, "policy cannot be verified");
+                            fetched_policies.insert(
+                                policy_url.to_owned(),
+                                Err(anyhow!("Policy '{}' cannot be verified: {}", name, e)),
+                            );
 
-                        continue;
-                    }
-                };
+                            continue;
+                        }
+                    };
                 info!(
                     name = name.as_str(),
                     sha256sum = verified_manifest_digest
@@ -162,12 +144,10 @@ impl Downloader {
                 }
             };
 
-            if let Some(ver) = self.verifier.as_ref() {
-                if let Err(e) = ver
-                    .verify_local_file_checksum(
-                        &fetched_policy,
-                        verified_manifest_digest.as_ref().unwrap(),
-                    )
+            if let Some(digest) = &verified_manifest_digest {
+                if let Err(e) = self
+                    .verifier
+                    .verify_local_file_checksum(&fetched_policy, digest)
                     .await
                 {
                     error!(
@@ -224,17 +204,6 @@ impl Downloader {
     }
 }
 
-/// Creates a new Verifier that fetches Fulcio and Rekor data from the official
-/// TUF repository of the sigstore project
-async fn create_verifier(
-    sources: Option<Sources>,
-    trust_root: Arc<SigstoreTrustRoot>,
-) -> Result<Verifier> {
-    let verifier = Verifier::new(sources, Some(trust_root)).await?;
-
-    Ok(verifier)
-}
-
 /// Group policies need to be flattened into a single list of policies to download
 ///
 /// Return a map with the name of the policy as key, and the its download url as value.
@@ -271,45 +240,45 @@ mod tests {
 
     #[tokio::test]
     async fn verify_success() {
-        let verification_cfg_yml = r#"---
-    allOf:
-      - kind: pubKey
-        owner: pubkey1.pub
-        key: |
-              -----BEGIN PUBLIC KEY-----
-              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQiTy5S+2JFvVlhUwWPLziM7iTM2j
-              byLgh2IjpNQN0Uio/9pZOTP/CsJmXoUNshfpTUHd3OxgHgz/6adtf2nBwQ==
-              -----END PUBLIC KEY-----
-        annotations:
-          env: prod
-          stable: "true"
-      - kind: pubKey
-        owner: pubkey2.pub
-        key: |
-              -----BEGIN PUBLIC KEY-----
-              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEx0HuqSss8DUIIUg3I006b1EQjj3Q
-              igsTrvZ/Q3+h+81DkNJg4LzID1rz0UJFUcdzI5NqlFLSTDIQw0gVKOiK7g==
-              -----END PUBLIC KEY-----
-        annotations:
-          env: prod
-        "#;
+        let verification_cfg_yml = r#"allOf:
+  - kind: githubAction
+    owner: kubewarden
+    repo: pod-privileged-policy
+"#;
         let verification_config =
             serde_yaml::from_str::<LatestVerificationConfig>(verification_cfg_yml)
                 .expect("Cannot convert verification config");
 
-        let policies_cfg = r#"
-    pod-privileged:
-      module: registry://ghcr.io/kubewarden/tests/pod-privileged:v0.1.9
-    another-pod-privileged:
-      module: registry://ghcr.io/kubewarden/tests/pod-privileged:v0.1.9
-    "#;
-
+        let image = "registry://ghcr.io/kubewarden/policies/pod-privileged@sha256:8b87332e6eacf1bf1ea3a812e42f5467db69f5c4820956fb0b27e9bca383d0e0";
+        let policies_cfg = format!(
+            r#"pod-privileged:
+  module: {image}
+another-pod-privileged:
+  module: {image}
+"#
+        );
         let policies: HashMap<String, PolicyOrPolicyGroup> =
-            serde_yaml::from_str(policies_cfg).expect("Cannot parse policy cfg");
+            serde_yaml::from_str(&policies_cfg).expect("parse the policy configuration");
+        let policy_download_dir = TempDir::new().expect("create a download directory");
+        let mut untrusted = Downloader::new(None, None, false);
+        let failed = untrusted
+            .download_policies(
+                &policies,
+                policy_download_dir.path(),
+                Some(&verification_config),
+            )
+            .await;
+        assert!(
+            matches!(failed.get(image), Some(Err(error)) if error.to_string().contains("Sigstore trust material is unavailable"))
+        );
 
-        let policy_download_dir = TempDir::new().expect("Cannot create temp dir");
-
-        let mut downloader = Downloader::new(None, None, false).await.unwrap();
+        let trust = policy_fetcher::verify::trust::load_bundle_verifier(
+            None,
+            &policy_download_dir.path().join("tuf"),
+        )
+        .await
+        .expect("load public Sigstore trust material");
+        let mut downloader = Downloader::new(None, Some(Arc::new(trust)), false);
 
         let fetched_policies = downloader
             .download_policies(
@@ -324,12 +293,7 @@ mod tests {
         // be downloaded
         assert_eq!(fetched_policies.len(), 1);
 
-        assert!(
-            fetched_policies
-                .get("registry://ghcr.io/kubewarden/tests/pod-privileged:v0.1.9")
-                .unwrap()
-                .is_ok()
-        );
+        assert!(fetched_policies[image].is_ok(), "{fetched_policies:?}");
     }
 
     #[tokio::test]
@@ -341,9 +305,7 @@ mod tests {
         let policies: HashMap<String, PolicyOrPolicyGroup> =
             serde_yaml::from_str(policies_cfg).expect("Cannot parse policy cfg");
         let policy_download_dir = TempDir::new().expect("Cannot create temp dir");
-        let mut downloader = Downloader::new(None, None, false)
-            .await
-            .expect("Cannot create the downloader");
+        let mut downloader = Downloader::new(None, None, false);
 
         let fetched_policies = downloader
             .download_policies(&policies, policy_download_dir.path(), None)
@@ -376,13 +338,11 @@ mod tests {
             serde_yaml::from_str(policies_cfg).expect("Cannot parse policy cfg");
 
         let policy_download_dir = TempDir::new().expect("Cannot create temp dir");
-        let trust_root = sigstore::trust::sigstore::SigstoreTrustRoot::new(None)
-            .await
-            .unwrap();
-
-        let mut downloader = Downloader::new(None, Some(Arc::new(trust_root)), false)
-            .await
-            .unwrap();
+        let trust_root =
+            policy_fetcher::verify::trust::load_bundle_verifier(None, policy_download_dir.path())
+                .await
+                .expect("load public trust material");
+        let mut downloader = Downloader::new(None, Some(Arc::new(trust_root)), false);
 
         let fetched_policies = downloader
             .download_policies(
@@ -401,7 +361,7 @@ mod tests {
             fetched_policies
                 .get("registry://ghcr.io/kubewarden/tests/pod-privileged:v0.1.9")
                 .unwrap(),
-            Err(error) if error.to_string().contains("Policy 'pod-privileged' cannot be verified: Image verification failed: missing signatures")
+            Err(error) if error.to_string().contains("Policy 'pod-privileged' cannot be verified: no signatures found for image")
         ));
     }
 }

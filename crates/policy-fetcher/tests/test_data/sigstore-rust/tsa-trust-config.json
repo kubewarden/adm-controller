@@ -1,0 +1,45 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.clienttrustconfig.v0.1+json",
+  "trustedRoot": {
+    "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+    "timestampAuthorities": [
+      {
+        "subject": {
+          "commonName": "Kubewarden test timestamp root"
+        },
+        "uri": "https://tsa.example.test",
+        "certChain": {
+          "certificates": [
+            {
+              "rawBytes": "MIICTzCCATegAwIBAgIUAbZZkILprwBMCqyQ3bMSaDt9pRIwDQYJKoZIhvcNAQELBQAwKTEnMCUGA1UEAwweS3ViZXdhcmRlbiB0ZXN0IHRpbWVzdGFtcCByb290MB4XDTI2MTIxNzE3MjUwNVoXDTI4MTIxNjE3MjUwNVowKzEpMCcGA1UEAwwgS3ViZXdhcmRlbiB0ZXN0IHRpbWVzdGFtcCBzaWduZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARSRBZap78jO107WO93Y0ct5CZCW1JQfW35yslUgqVBtuJWeIG5du9vyYxC4k5xkhAElAmbQ+DFvLkKiT5wvDgeozgwNjAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDAWBgNVHSUBAf8EDDAKBggrBgEFBQcDCDANBgkqhkiG9w0BAQsFAAOCAQEACQRvIbStdap+RfyrEmb8/BrGorpcDAIU/wOl4myk0UillvzU1SQcQuVjv/Ko+4QpYJiJje30z4NuLRacCZ9EA8cUAEediO1Ad656Q93/JtAshdMOg3GlOz4KuzHNCZQUVRQWv3M6WmnVz6oWQLcTWxJdBjPpGey4+CmEFMZeq81iHysGkUYu0A+X2infraR8WxFt+lGgK3nlTs1EKTOMYEkTtBJMtphW3+7k+9t3amg+ypEe+kMMAebMREQcNA7mPSZsW00J4ltbEcy6LxU+B3YiSu8vAS52nsrD8CkKT/Fp/1xLbikoCcmci3LXVap5VmRWhnYlMVNY8Ph1J3V+RA=="
+            },
+            {
+              "rawBytes": "MIIDIjCCAgqgAwIBAgIUV1fEPIxFUtzVHB8hyx3cgdNvuDwwDQYJKoZIhvcNAQELBQAwKTEnMCUGA1UEAwweS3ViZXdhcmRlbiB0ZXN0IHRpbWVzdGFtcCByb290MB4XDTI2MTIxNzE3MjI1NloXDTM2MTIxNDE3MjI1NlowKTEnMCUGA1UEAwweS3ViZXdhcmRlbiB0ZXN0IHRpbWVzdGFtcCByb290MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs1QnWomw4naaVQ1ampZ1/0V9nChNvyqaPT6i9Axjl3GB5rmzH9KSrj6mm44EGAn8ojKQ8jCZykoTuTpD27p8EhFLeg9YJS6HtAHN8d8QiJ0XmfT9sU07EvsplLKtEq+8ANXNJ4Pkw4E78MzROxTEJjSkpZXEFbPSYurAQXQuRv+qhg/MTtt5PbNHtDZaQyCps/Y2rFPOyYykk6faJKsy/SGZldGDuVYbLvI7FYfOm13snh9umuWV+ODiqkEuOVqXvdjOf32A3PWKX5Jf6LT2Ho6/x50lD5MvJQydVgGUEQ/sIBGZKIxH6yuYKk2xxx8lQK08TJ1DCbXH76HspDaBtQIDAQABo0IwQDAdBgNVHQ4EFgQUDWPbppdJVD+FHV5mKCGCK4dXqJwwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwDQYJKoZIhvcNAQELBQADggEBACWRePx2bq11+gim2sPtGKMxE6+Mx2yCrSL3nH70VC1tc9XRXFoxmRHDoux9I/vca1Sm8KmamCP95UeLy8Is9YG7S3NAobs6XQJh630nzcHl/fBIyzggJgU+tgGU5R1VjpuEy8AVNEKm5xGO0Pt2YlvKVuD9+YNEh8jsP1kM7HkIRiQMNtla/ZS/eloU6bW7lolfSHuXR6yncQZAGKwf5itcWCRbeIIZ319q3Sbeq6tZWU2F4/CyddrI7edwolEe6UfWEifydniEvEmcr8Woqz1uAftadNsf6nuTuVWqJ+EJjJa506VNmdyj4mtPJPdqgYkz6Wfmap1KFSKpaJ3CFp8="
+            }
+          ]
+        },
+        "validFor": {
+          "start": "2026-01-01T00:00:00Z"
+        }
+      }
+    ]
+  },
+  "signingConfig": {
+    "mediaType": "application/vnd.dev.sigstore.signingconfig.v0.2+json",
+    "rekorTlogConfig": {},
+    "tsaUrls": [
+      {
+        "url": "https://tsa.example.test",
+        "majorApiVersion": 1,
+        "validFor": {
+          "start": "2026-01-01T00:00:00Z"
+        },
+        "operator": "kubewarden.test"
+      }
+    ],
+    "tsaConfig": {
+      "selector": "EXACT",
+      "count": 1
+    }
+  }
+}

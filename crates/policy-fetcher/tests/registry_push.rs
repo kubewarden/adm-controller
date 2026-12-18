@@ -26,6 +26,7 @@ enum PutDigest {
     Sha256,
     Sha512,
     IncorrectSha512,
+    ChangedManifest,
 }
 
 #[derive(Clone)]
@@ -39,9 +40,17 @@ async fn put_manifest(
     Path(reference): Path<String>,
     body: Bytes,
 ) -> impl IntoResponse {
+    let body = if matches!(state.put_digest, PutDigest::ChangedManifest) {
+        // Preserve the JSON document but change the bytes sent by the client.
+        let mut changed = body.to_vec();
+        changed.push(b' ');
+        Bytes::from(changed)
+    } else {
+        body
+    };
     let digest = match state.put_digest {
         PutDigest::Sha256 => format!("sha256:{}", hex::encode(Sha256::digest(&body))),
-        PutDigest::Sha512 | PutDigest::IncorrectSha512 => {
+        PutDigest::Sha512 | PutDigest::IncorrectSha512 | PutDigest::ChangedManifest => {
             format!("sha512:{}", hex::encode(Sha512::digest(&body)))
         }
     };
@@ -83,6 +92,7 @@ async fn get_manifest(
 #[case::tag_in_location(PutDigest::Sha256)]
 #[case::sha512_digest(PutDigest::Sha512)]
 #[case::reject_incorrect_sha512_digest(PutDigest::IncorrectSha512)]
+#[case::reject_sha512_of_changed_manifest(PutDigest::ChangedManifest)]
 #[tokio::test]
 async fn push_manifest_response(#[case] put_digest: PutDigest) {
     let app = Router::new()
@@ -123,7 +133,10 @@ async fn push_manifest_response(#[case] put_digest: PutDigest) {
         )
         .await;
 
-    if matches!(put_digest, PutDigest::IncorrectSha512) {
+    if matches!(
+        put_digest,
+        PutDigest::IncorrectSha512 | PutDigest::ChangedManifest
+    ) {
         assert!(
             matches!(
                 pushed,

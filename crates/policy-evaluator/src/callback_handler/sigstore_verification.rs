@@ -1,28 +1,19 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::{Result, anyhow};
-use itertools::Itertools;
 use kubewarden_policy_sdk::host_capabilities::verification::{
     KeylessInfo, KeylessPrefixInfo, VerificationResponse,
 };
 use policy_fetcher::{
-    sigstore::{self, trust::sigstore::SigstoreTrustRoot},
     sources::Sources,
     verify::{
         Verifier,
+        bundles::CertificateSignaturePolicy,
         config::{LatestVerificationConfig, Signature, Subject},
-        fetch_sigstore_remote_data,
+        trust::BundleVerifier,
     },
 };
 use sha2::{Digest, Sha256};
-use sigstore::{
-    cosign::verification_constraint::{
-        AnnotationVerifier, CertificateVerifier, VerificationConstraintVec,
-    },
-    registry::{Certificate, CertificateEncoding},
-};
-use tokio::sync::Mutex;
-use tracing::warn;
 
 use crate::callback_handler::cache_return::{Return, try_cached};
 
@@ -35,7 +26,6 @@ fn new_verification_cache() -> moka::future::Cache<String, VerificationResponse>
 
 #[derive(Clone)]
 pub(crate) struct Client {
-    cosign_client: Arc<Mutex<sigstore::cosign::Client>>,
     verifier: Verifier,
     // A sigstore verification is slow. These caches keep the verification results.
     // They are time bound: moka removes entries 60 seconds after insertion, thus the memory
@@ -51,53 +41,15 @@ pub(crate) struct Client {
 }
 
 impl Client {
-    pub async fn new(
-        sources: Option<Sources>,
-        trust_root: Option<Arc<SigstoreTrustRoot>>,
-    ) -> Result<Self> {
-        let cosign_client = Arc::new(Mutex::new(
-            Self::build_cosign_client(sources.clone(), trust_root).await?,
-        ));
-        let verifier = Verifier::new_from_cosign_client(cosign_client.clone(), sources);
-
-        Ok(Client {
-            cosign_client,
-            verifier,
+    pub fn new(sources: Option<Sources>, sigstore_verifier: Option<Arc<BundleVerifier>>) -> Self {
+        Client {
+            verifier: Verifier::new(sources, sigstore_verifier),
             pub_key_verification_cache: new_verification_cache(),
             keyless_verification_cache: new_verification_cache(),
             keyless_prefix_verification_cache: new_verification_cache(),
             github_actions_verification_cache: new_verification_cache(),
             certificate_verification_cache: new_verification_cache(),
-        })
-    }
-
-    async fn build_cosign_client(
-        sources: Option<Sources>,
-        trust_root: Option<Arc<SigstoreTrustRoot>>,
-    ) -> Result<sigstore::cosign::Client> {
-        let client_config: sigstore::registry::ClientConfig = sources.unwrap_or_default().into();
-
-        let mut cosign_client_builder =
-            sigstore::cosign::ClientBuilder::default().with_oci_client_config(client_config);
-        let cosign_client = match trust_root {
-            Some(trust_root) => {
-                cosign_client_builder =
-                    cosign_client_builder.with_trust_repository(trust_root.as_ref())?;
-                cosign_client_builder.build()?
-            }
-            None => {
-                warn!(
-                    "Sigstore Verifier created without Fulcio data: keyless signatures are going to be discarded because they cannot be verified"
-                );
-                warn!(
-                    "Sigstore Verifier created without Rekor data: transparency log data won't be used"
-                );
-                warn!("Sigstore capabilities are going to be limited");
-
-                cosign_client_builder.build()?
-            }
-        };
-        Ok(cosign_client)
+        }
     }
 
     pub async fn verify_public_key(
@@ -181,7 +133,7 @@ impl Client {
         //
         let mut signatures_all_of: Vec<Signature> = Vec::new();
         for k in keyless_prefix.iter() {
-            let prefix = url::Url::parse(&k.url_prefix).expect("Cannot build url prefix");
+            let prefix = url::Url::parse(&k.url_prefix)?;
             let signature = Signature::GenericIssuer {
                 issuer: k.issuer.clone(),
                 subject: Subject::UrlPrefix(prefix),
@@ -246,38 +198,19 @@ impl Client {
         require_rekor_bundle: bool,
         annotations: Option<BTreeMap<String, String>>,
     ) -> Result<VerificationResponse> {
-        let (source_image_digest, trusted_layers) =
-            fetch_sigstore_remote_data(&self.cosign_client, image).await?;
-        let chain: Option<Vec<Certificate>> = certificate_chain.map(|certs| {
-            certs
-                .iter()
-                .map(|cert_data| Certificate {
-                    data: cert_data.to_owned(),
-                    encoding: CertificateEncoding::Pem,
-                })
-                .collect()
-        });
-
-        let cert_verifier =
-            CertificateVerifier::from_pem(certificate, require_rekor_bundle, chain.as_deref())?;
-
-        let mut verification_constraints: VerificationConstraintVec = vec![Box::new(cert_verifier)];
-        if let Some(a) = annotations {
-            let annotations_verifier = AnnotationVerifier { annotations: a };
-            verification_constraints.push(Box::new(annotations_verifier));
-        }
-
-        let result =
-            sigstore::cosign::verify_constraints(&trusted_layers, verification_constraints.iter())
-                .map(|_| source_image_digest)
-                .map_err(|e| anyhow!("verification failed: {}", e));
-        match result {
-            Ok(digest) => Ok(VerificationResponse {
-                digest,
-                is_trusted: true,
-            }),
-            Err(e) => Err(e),
-        }
+        let policy = CertificateSignaturePolicy {
+            leaf_pem: certificate,
+            chain_pem: certificate_chain,
+            require_rekor: require_rekor_bundle,
+        };
+        let digest = self
+            .verifier
+            .verify_certificate(image, &policy, &annotations.unwrap_or_default())
+            .await?;
+        Ok(VerificationResponse {
+            digest,
+            is_trusted: true,
+        })
     }
 }
 
@@ -351,30 +284,36 @@ fn get_sigstore_certificate_verification_cache_key(
 ) -> String {
     let mut hasher = Sha256::new();
 
-    hasher.update(image);
-    hasher.update(certificate);
+    update_cache_key_part(&mut hasher, image.as_bytes());
+    update_cache_key_part(&mut hasher, certificate);
 
-    if let Some(certs) = certificate_chain {
-        for c in certs {
-            hasher.update(c);
+    match certificate_chain {
+        None => hasher.update([0]),
+        Some(certs) => {
+            hasher.update([1]);
+            hasher.update((certs.len() as u64).to_be_bytes());
+            for cert in certs {
+                update_cache_key_part(&mut hasher, cert);
+            }
         }
     };
 
-    if require_rekor_bundle {
-        hasher.update(b"1");
-    } else {
-        hasher.update(b"0");
-    };
+    hasher.update([u8::from(require_rekor_bundle)]);
 
-    if let Some(a) = annotations {
-        for key in a.keys().sorted() {
-            hasher.update(key);
-            hasher.update(b"\n");
-            hasher.update(a.get(key).expect("key not found"));
-        }
-    };
+    let annotations = annotations
+        .into_iter()
+        .flat_map(BTreeMap::iter);
+    for (key, value) in annotations {
+        update_cache_key_part(&mut hasher, key.as_bytes());
+        update_cache_key_part(&mut hasher, value.as_bytes());
+    }
 
     hex::encode(hasher.finalize())
+}
+
+fn update_cache_key_part(hasher: &mut Sha256, value: &[u8]) {
+    hasher.update((value.len() as u64).to_be_bytes());
+    hasher.update(value);
 }
 
 pub(crate) async fn get_sigstore_certificate_verification_cached(
@@ -404,4 +343,39 @@ pub(crate) async fn get_sigstore_certificate_verification_cached(
         ),
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::get_sigstore_certificate_verification_cache_key;
+
+    #[test]
+    fn certificate_cache_key_preserves_chain_presence_and_boundaries() {
+        let without_chain =
+            get_sigstore_certificate_verification_cache_key("image", b"leaf", None, false, None);
+        let empty_chain = get_sigstore_certificate_verification_cache_key(
+            "image",
+            b"leaf",
+            Some(&[]),
+            false,
+            None,
+        );
+        assert_ne!(without_chain, empty_chain);
+
+        let first = get_sigstore_certificate_verification_cache_key(
+            "image",
+            b"ab",
+            Some(&[b"c".to_vec()]),
+            false,
+            None,
+        );
+        let second = get_sigstore_certificate_verification_cache_key(
+            "image",
+            b"a",
+            Some(&[b"bc".to_vec()]),
+            false,
+            None,
+        );
+        assert_ne!(first, second);
+    }
 }

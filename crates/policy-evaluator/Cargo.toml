@@ -22,7 +22,6 @@ ferricel-core = { workspace = true }
 ferricel-types = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }
-itertools = { workspace = true }
 json-patch = "5.0"
 k8s-openapi = { workspace = true }
 kube = { version = "5.0", default-features = false, features = [
@@ -39,9 +38,7 @@ pki-types = { package = "rustls-pki-types", version = "1.14", default-features =
 ] }
 policy-fetcher = { path = "../policy-fetcher" }
 rhai = { version = "1.24", features = ["sync"] }
-rustls-webpki = { version = "0.103", default-features = false, features = [
-  "std",
-] }
+rustls-webpki = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
