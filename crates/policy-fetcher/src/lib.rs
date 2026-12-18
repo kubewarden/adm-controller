@@ -40,7 +40,6 @@ use std::{
 
 // re-export for usage by kwctl, policy-server, policy-evaluator,...
 pub use oci_client;
-pub use sigstore;
 use tracing::debug;
 use url::ParseError;
 

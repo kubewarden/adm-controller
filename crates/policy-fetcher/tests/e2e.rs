@@ -5,36 +5,30 @@
 #[cfg(not(target_os = "macos"))]
 mod e2e {
     use std::{
-        collections::{HashMap, HashSet},
+        collections::{BTreeMap, HashMap, HashSet},
         fs, path,
-        str::FromStr,
-        sync::Arc,
     };
 
     use base64::prelude::{BASE64_STANDARD_NO_PAD, Engine as _};
-    use oci_client::{Client, Reference, client::ImageData, manifest, secrets::RegistryAuth};
+    use oci_client::{
+        Client, Reference,
+        client::{ClientConfig, ClientProtocol, Config, ImageData, ImageLayer},
+        manifest::{
+            self, ImageIndexEntry, OciDescriptor, OciImageIndex, OciImageManifest, OciManifest,
+        },
+        secrets::RegistryAuth,
+    };
     use policy_fetcher::{
         registry::Registry,
         sources::{Certificate, SourceAuthorities, Sources},
-        verify::fetch_sigstore_remote_data,
     };
     use rcgen::{CertifiedKey, generate_simple_self_signed};
-    use sigstore::{
-        cosign::{
-            self, ClientBuilder, Constraint, CosignCapabilities, SignatureLayer,
-            constraint::PrivateKeySigner,
-            verification_constraint::{PublicKeyVerifier, VerificationConstraint},
-        },
-        crypto::SigningScheme,
-        registry::{Auth, ClientConfig, ClientProtocol, OciReference},
-    };
     use tempfile::TempDir;
     use testcontainers::{
         ContainerRequest, GenericImage, ImageExt,
         core::{Mount, WaitFor},
         runners::AsyncRunner,
     };
-    use tokio::sync::Mutex;
 
     const REGISTRY_USER: &str = "user";
     const REGISTRY_PASSWORD: &str = "password";
@@ -42,54 +36,7 @@ mod e2e {
         "user:$2y$05$WRQnMYgFDnzA/wViFUOw6uNgJpjaYemWXRD2pQTrBgfU4abxv1KdO";
     const POLICY_IMAGE_TAG: &str = "ghcr.io/kubewarden/tests/pod-privileged:v0.2.5";
     const REGISTRY_PORT: u16 = 5000;
-
-    /// Signs the given image reference and pushes the signature to the registry on the given port
-    async fn sign_image(port: u16, image_reference: &Reference) -> Box<dyn VerificationConstraint> {
-        let auth = Auth::Basic(REGISTRY_USER.to_string(), REGISTRY_PASSWORD.to_string());
-        let mut client = ClientBuilder::default()
-            .with_oci_client_config(ClientConfig {
-                protocol: ClientProtocol::HttpsExcept(vec![format!("localhost:{}", port)]),
-                ..Default::default()
-            })
-            .build()
-            .expect("failed to build cosign client");
-        let image = OciReference::from_str(&image_reference.whole())
-            .expect("failed to create oci reference");
-
-        let (cosign_signature_image, source_image_digest) = client
-            .triangulate(&image, &auth)
-            .await
-            .expect("failed to triangulate image");
-        let mut signature_layer = SignatureLayer::new_unsigned(&image, &source_image_digest)
-            .expect("fail to create signature layer");
-        let signer = SigningScheme::ECDSA_P256_SHA256_ASN1
-            .create_signer()
-            .expect("failed to create signer");
-        let keys = signer
-            .to_sigstore_keypair()
-            .expect("failed to create sigstore keypair");
-        let public_key = keys.public_key_to_pem().expect("failed to get public key");
-        let pk_signer = PrivateKeySigner::new_with_signer(signer);
-        pk_signer
-            .add_constraint(&mut signature_layer)
-            .expect("failed to add constraint");
-        client
-            .push_signature(
-                None,
-                &auth,
-                &cosign_signature_image,
-                vec![signature_layer.clone()],
-            )
-            .await
-            .expect("failed to push signature");
-        Box::new(
-            PublicKeyVerifier::new(
-                public_key.as_bytes(),
-                &SigningScheme::ECDSA_P256_SHA256_ASN1,
-            )
-            .expect("failed to create public key verifier"),
-        )
-    }
+    const BUNDLE_MEDIA_TYPE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
 
     #[derive(Default)]
     struct RegistryConfiguration {
@@ -202,8 +149,80 @@ mod e2e {
         push_image
     }
 
-    /// Loads a policy image into the registry running in the given port and signs it
-    async fn push_container_image(port: u16) -> (Reference, Box<dyn VerificationConstraint>) {
+    async fn push_signature_bundle(
+        client: &Client,
+        port: u16,
+        image: &Reference,
+        auth: &RegistryAuth,
+    ) {
+        let (image_manifest, image_digest) = client
+            .pull_manifest_raw(image, auth, &[manifest::OCI_IMAGE_MEDIA_TYPE])
+            .await
+            .expect("fetch the image manifest");
+        let subject = OciDescriptor {
+            media_type: manifest::OCI_IMAGE_MEDIA_TYPE.to_owned(),
+            digest: image_digest.clone(),
+            size: image_manifest.len() as i64,
+            ..Default::default()
+        };
+        let bundle = include_bytes!("test_data/sigstore-rust/policy.sigstore.json").to_vec();
+        let layer = ImageLayer::new(bundle, BUNDLE_MEDIA_TYPE.to_owned(), None);
+        let layers = [layer];
+        let config = Config {
+            data: b"{}".to_vec().into(),
+            media_type: "application/vnd.oci.empty.v1+json".to_owned(),
+            annotations: None,
+        };
+        let mut signature_manifest = OciImageManifest::build(&layers, &config, None);
+        signature_manifest.subject = Some(subject);
+        signature_manifest.artifact_type = Some(BUNDLE_MEDIA_TYPE.to_owned());
+        signature_manifest.annotations = Some(BTreeMap::from([
+            (
+                "dev.sigstore.bundle.content".to_owned(),
+                "dsse-envelope".to_owned(),
+            ),
+            (
+                "dev.sigstore.bundle.predicateType".to_owned(),
+                "https://sigstore.dev/cosign/sign/v1".to_owned(),
+            ),
+        ]));
+        let artifact: Reference = format!("localhost:{port}/test-policy:signature")
+            .parse()
+            .expect("parse signature reference");
+        let pushed = client
+            .push(&artifact, &layers, config, auth, Some(signature_manifest))
+            .await
+            .expect("push signature bundle");
+        let (artifact_manifest, _) = client
+            .pull_manifest_raw(&artifact, auth, &[manifest::OCI_IMAGE_MEDIA_TYPE])
+            .await
+            .expect("fetch the signature manifest");
+        let index = OciImageIndex {
+            schema_version: 2,
+            media_type: Some(manifest::OCI_IMAGE_INDEX_MEDIA_TYPE.to_owned()),
+            manifests: vec![ImageIndexEntry {
+                media_type: manifest::OCI_IMAGE_MEDIA_TYPE.to_owned(),
+                digest: pushed.manifest_digest,
+                size: artifact_manifest.len() as i64,
+                platform: None,
+                annotations: None,
+                artifact_type: Some(BUNDLE_MEDIA_TYPE.to_owned()),
+            }],
+            artifact_type: None,
+            annotations: None,
+        };
+        let fallback_tag = image_digest.replace(':', "-");
+        let referrers: Reference =
+            format!("{}/{}:{fallback_tag}", image.registry(), image.repository())
+                .parse()
+                .expect("parse referrers tag");
+        client
+            .push_manifest(&referrers, &OciManifest::ImageIndex(index))
+            .await
+            .expect("push referrers index");
+    }
+
+    async fn push_container_image(port: u16) -> Reference {
         let client = Client::new(oci_client::client::ClientConfig {
             protocol: oci_client::client::ClientProtocol::HttpsExcept(vec![format!(
                 "localhost:{}",
@@ -212,10 +231,7 @@ mod e2e {
             ..Default::default()
         });
         let image = pull_image_from_internet(client.clone()).await;
-        let push_image = push_image_to_test_registry(client, port, image).await;
-        let signature_verifier = sign_image(port, &push_image).await;
-
-        (push_image, signature_verifier)
+        push_image_to_test_registry(client, port, image).await
     }
 
     /// Creates the docker config.json file with the credentials to be
@@ -254,7 +270,7 @@ mod e2e {
 
     #[cfg(not(target_os = "windows"))]
     #[tokio::test]
-    async fn test_fetch_sigstore_data_from_registry_with_authentication() {
+    async fn test_discover_cosign_signatures_from_registry_with_authentication() {
         let registry_details = setup_registry_image(RegistryConfiguration {
             enable_auth: true,
             enable_tls: false,
@@ -270,31 +286,28 @@ mod e2e {
             .get_host_port_ipv4(REGISTRY_PORT)
             .await
             .expect("failed to get port");
-        let (push_image, signature_verifier) = push_container_image(port).await;
-
-        // prepare the cosign client to fetch the signature
-        let cosign_client = ClientBuilder::default()
-            .with_oci_client_config(ClientConfig {
-                protocol: ClientProtocol::HttpsExcept(vec![format!("localhost:{}", port)]),
-                ..Default::default()
-            })
-            .build()
-            .expect("failed to build cosign client");
-
+        let push_image = push_container_image(port).await;
+        let client = Client::new(ClientConfig {
+            protocol: ClientProtocol::HttpsExcept(vec![format!("localhost:{port}")]),
+            ..Default::default()
+        });
+        let auth = RegistryAuth::Basic(REGISTRY_USER.to_owned(), REGISTRY_PASSWORD.to_owned());
+        push_signature_bundle(&client, port, &push_image, &auth).await;
         create_docker_config_file(&auth_dir, port);
-
-        let client_arc = Arc::new(Mutex::new(cosign_client));
-        let (_, trusted_layers) =
-            fetch_sigstore_remote_data(&client_arc, &format!("registry://{}", push_image.whole()))
-                .await
-                .expect("failed to fetch sigstore remote data");
-
-        cosign::verify_constraints(&trusted_layers, [signature_verifier].iter())
-            .expect("failed to verify constraints");
+        let sources = Sources {
+            insecure_sources: HashSet::from([format!("localhost:{port}")]),
+            ..Sources::default()
+        };
+        let result = Registry::new()
+            .discover_cosign_signatures(&push_image.whole(), Some(&sources))
+            .await;
 
         unsafe {
             std::env::remove_var("DOCKER_CONFIG");
         }
+        let signatures = result.expect("discover referrers using the registry credentials");
+        assert!(signatures.manifest_digest.starts_with("sha256:"));
+        assert_eq!(signatures.bundles.len(), 1);
     }
 
     #[tokio::test]
@@ -419,6 +432,20 @@ mod e2e {
 
         push_to_registry_and_perform_common_operations(policy, &registry, &destination, &sources)
             .await;
+
+        // Signature discovery must use the same registry CA configuration.
+        assert!(
+            registry
+                .discover_cosign_signatures(&destination, None)
+                .await
+                .is_err()
+        );
+        let discovered = registry
+            .discover_cosign_signatures(&destination, Some(&sources))
+            .await
+            .expect("discover signatures over HTTPS with the configured CA");
+        assert!(discovered.manifest_digest.starts_with("sha256:"));
+        assert!(discovered.bundles.is_empty());
 
         // configure the client to ignore certificate errors for the registry
         let sources = Sources {

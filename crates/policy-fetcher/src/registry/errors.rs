@@ -14,6 +14,11 @@ pub enum RegistryError {
     BuildImmutableReferenceError(String),
     #[error("Invalid destination format")]
     InvalidDestinationError,
+    #[error("Sigstore bundle discovery exceeded the {resource} limit of {limit}")]
+    DiscoveryLimitExceeded {
+        resource: &'static str,
+        limit: usize,
+    },
     #[error(transparent)]
     UrlParserError(#[from] url::ParseError),
     #[error(transparent)]

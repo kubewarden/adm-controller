@@ -15,7 +15,7 @@ pub mod metrics;
 pub mod profiling;
 pub mod tracing;
 
-use std::{fs, mem::DropGuard, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{mem::DropGuard, net::SocketAddr, sync::Arc};
 
 use ::tracing::{Level, debug, info, trace, warn};
 use anyhow::{Result, anyhow};
@@ -30,12 +30,11 @@ use evaluation::EvaluationEnvironmentBuilder;
 use policy_evaluator::{
     callback_handler::{CallbackHandler, CallbackHandlerBuilder},
     kube,
-    policy_fetcher::sigstore::trust::sigstore::SigstoreTrustRoot,
+    policy_fetcher::verify::trust::{BundleVerifier, load_bundle_verifier},
     wasmtime,
 };
 use profiling::activate_memory_profiling;
 use rayon::prelude::*;
-use sigstore_protobuf_specs::dev::sigstore::trustroot::v1::ClientTrustConfig;
 use tikv_jemallocator::Jemalloc;
 use tokio::{
     sync::{Notify, Semaphore, oneshot},
@@ -85,14 +84,16 @@ impl PolicyServer {
         let (callback_handler_shutdown_channel_tx, callback_handler_shutdown_channel_rx) =
             oneshot::channel();
 
-        let sigstore_trust_root = match create_sigstore_trustroot(&config).await {
-            Ok(trust_root) => Some(trust_root),
+        let sigstore_verifier = match create_sigstore_verifier(&config).await {
+            Ok(verifier) => Some(verifier),
+            Err(e)
+                if config.verification_config.is_some()
+                    || config.sigstore_trust_config_path.is_some() =>
+            {
+                return Err(e.context("Cannot load the required Sigstore trust material"));
+            }
             Err(e) => {
-                // Do not exit, only policies making use of sigstore's keyless/certificate based signatures will fail
-                // There are good chances everything is going to work fine in the majority of cases
-                warn!(
-                    "Cannot create Sigstore trust root, verification relying on Rekor and Fulcio will fail"
-                );
+                warn!("Cannot load Sigstore trust material. Sigstore verification is unavailable.");
                 // Only log the error if the log level is set to trace. This is to avoid
                 // spamming the logs with errors that are not relevant to most users
                 trace!(?e);
@@ -103,7 +104,7 @@ impl PolicyServer {
         let mut callback_handler_builder =
             CallbackHandlerBuilder::new(callback_handler_shutdown_channel_rx)
                 .registry_config(config.sources.clone())
-                .trust_root(sigstore_trust_root.clone());
+                .sigstore_verifier(sigstore_verifier.clone());
 
         let kube_client: Option<kube::Client> = match kube::Client::try_default().await {
             Ok(client) => Some(client),
@@ -138,8 +139,8 @@ impl PolicyServer {
         let callback_sender_channel = callback_handler.sender_channel();
 
         // Download policies
-        let downloader_sigstore_trust_root = if config.verification_config.is_some() {
-            sigstore_trust_root.clone()
+        let downloader_sigstore_verifier = if config.verification_config.is_some() {
+            sigstore_verifier.clone()
         } else {
             None
         };
@@ -151,10 +152,9 @@ impl PolicyServer {
         }
         let mut downloader = Downloader::new(
             config.sources.clone(),
-            downloader_sigstore_trust_root,
+            downloader_sigstore_verifier,
             config.enable_http_policies,
-        )
-        .await?;
+        );
 
         let fetched_policies = downloader
             .download_policies(
@@ -406,63 +406,11 @@ fn precompile_policies(
         .collect()
 }
 
-async fn create_sigstore_trustroot(config: &Config) -> Result<Arc<SigstoreTrustRoot>> {
-    // If user provided a trust config file, use it
-    if let Some(trust_config_path) = &config.sigstore_trust_config_path {
-        return build_sigstore_trust_root_from_config(trust_config_path);
-    }
-
-    // Otherwise, use default Sigstore TUF repository
-    if !config.sigstore_cache_dir.exists() {
-        fs::create_dir_all(&config.sigstore_cache_dir)
-            .map_err(|e| anyhow!("Cannot create directory to cache sigstore data: {}", e))?;
-    }
-
-    let trust_root = SigstoreTrustRoot::new(Some(config.sigstore_cache_dir.as_path())).await?;
-
-    Ok(Arc::new(trust_root))
-}
-
-/// Build a Sigstore trust root from a user-provided ClientTrustConfig JSON file.
-///
-/// # Security Note
-/// This function uses `from_trusted_root_json_unchecked` which does not perform
-/// cryptographic validation of the trust root. The caller must ensure that the
-/// source ConfigMap is properly protected with RBAC to prevent unauthorized
-/// modifications. Users with write access to this ConfigMap can influence
-/// policy signature verification.
-fn build_sigstore_trust_root_from_config(pki_file: &PathBuf) -> Result<Arc<SigstoreTrustRoot>> {
-    debug!(
-        "Using user specified Sigstore trust root location: {}",
-        pki_file.display()
-    );
-    let json_bytes = fs::read(pki_file).map_err(|e| {
-        anyhow!(
-            "could not read Sigstore trust config file {}: {:?}",
-            pki_file.display(),
-            e
-        )
-    })?;
-
-    let client_trust_config: ClientTrustConfig = serde_json::from_slice(json_bytes.as_slice())
-        .map_err(|e| {
-            anyhow!(
-                "could not parse Sigstore trust config file {}: {:?}",
-                pki_file.display(),
-                e
-            )
-        })?;
-
-    let trust_root = client_trust_config.trusted_root.ok_or_else(|| {
-        anyhow!(
-            "Sigstore trust config file {} missing trusted_root field",
-            pki_file.display()
-        )
-    })?;
-
-    let trust_root_bytes = serde_json::to_vec(&trust_root)?;
-    let trust_root =
-        SigstoreTrustRoot::from_trusted_root_json_unchecked(trust_root_bytes.as_slice())?;
-
-    Ok(Arc::new(trust_root))
+async fn create_sigstore_verifier(config: &Config) -> Result<Arc<BundleVerifier>> {
+    let verifier = load_bundle_verifier(
+        config.sigstore_trust_config_path.as_deref(),
+        &config.sigstore_cache_dir,
+    )
+    .await?;
+    Ok(Arc::new(verifier))
 }

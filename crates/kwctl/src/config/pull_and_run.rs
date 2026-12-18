@@ -10,8 +10,9 @@ use std::{
 use anyhow::{Result, anyhow};
 use clap::ArgMatches;
 use policy_evaluator::policy_fetcher::{
-    sigstore::trust::sigstore::SigstoreTrustRoot, sources::Sources, store::Store,
-    verify::config::LatestVerificationConfig,
+    sources::Sources,
+    store::Store,
+    verify::{config::LatestVerificationConfig, trust::BundleVerifier},
 };
 use tracing::{info, warn};
 
@@ -21,7 +22,7 @@ use crate::{
         HostCapabilitiesMode,
         policy_definition::PolicyDefinition,
         sources::remote_server_options,
-        verification::{build_sigstore_trust_root, build_verification_options},
+        verification::{build_sigstore_verifier, build_verification_options},
     },
     verify,
 };
@@ -36,7 +37,7 @@ pub(crate) struct PullAndRunSettings {
     /// - key: the policy URI
     /// - value: the digest of the verified manifest
     pub verified_manifest_digests: Option<HashMap<String, String>>,
-    pub sigstore_trust_root: Option<Arc<SigstoreTrustRoot>>,
+    pub sigstore_verifier: Option<Arc<BundleVerifier>>,
     pub enable_wasmtime_cache: bool,
     /// Maximum amount of linear memory, in bytes, a policy is allowed to use.
     /// `None` means the memory limit is disabled.
@@ -111,23 +112,22 @@ pub(crate) async fn parse_pull_and_run_settings(
 
     let verification_options = build_verification_options(matches)?;
 
-    let sigstore_trust_root = match build_sigstore_trust_root(
+    let sigstore_verifier = match build_sigstore_verifier(
         matches.get_one::<PathBuf>("sigstore-trust-config"),
     )
     .await
     {
-        Ok(trust_root) => trust_root,
+        Ok(verifier) => Some(verifier),
         Err(e) => {
-            if verification_options.is_some() {
-                return Err(anyhow!(
-                    "Error building Sigstore trust root: {}. \
-                    Note that verification options were provided, \
-                    so a Sigstore trust root is required.",
-                    e
-                ));
+            if verification_options.is_some()
+                || matches
+                    .get_one::<PathBuf>("sigstore-trust-config")
+                    .is_some()
+            {
+                return Err(e.context("Cannot load the required Sigstore trust material"));
             } else {
                 warn!(
-                    error=?e, "Cannot create Sigstore trust root, verification relying on Rekor and Fulcio will fail"
+                    error=?e, "Cannot load Sigstore trust material. Sigstore verification is unavailable."
                 );
                 None
             }
@@ -140,7 +140,7 @@ pub(crate) async fn parse_pull_and_run_settings(
                 policy_definitions,
                 &verification_options,
                 &sources,
-                sigstore_trust_root.clone(),
+                sigstore_verifier.clone(),
             )
             .await?,
         )
@@ -181,7 +181,7 @@ pub(crate) async fn parse_pull_and_run_settings(
         sources,
         request,
         verified_manifest_digests,
-        sigstore_trust_root,
+        sigstore_verifier,
         enable_wasmtime_cache,
         policy_memory_limit_bytes,
         host_capabilities_mode,
@@ -220,7 +220,7 @@ async fn build_verified_manifest_digests(
     policy_definitions: &[PolicyDefinition],
     verification_options: &LatestVerificationConfig,
     sources: &Option<Sources>,
-    sigstore_trust_root: Option<Arc<SigstoreTrustRoot>>,
+    sigstore_verifier: Option<Arc<BundleVerifier>>,
 ) -> Result<HashMap<String, String>> {
     let mut uris: HashSet<String> = HashSet::new();
     for policy_definition in policy_definitions {
@@ -236,7 +236,7 @@ async fn build_verified_manifest_digests(
             uri.as_str(),
             sources.as_ref(),
             verification_options,
-            sigstore_trust_root.clone(),
+            sigstore_verifier.clone(),
         )
         .await
         .map_err(|e| anyhow!("Policy {} cannot be validated\n{:?}", uri, e))?;

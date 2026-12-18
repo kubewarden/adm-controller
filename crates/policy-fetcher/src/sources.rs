@@ -154,21 +154,6 @@ impl TryFrom<RawCertificate> for Certificate {
     }
 }
 
-impl From<&Certificate> for sigstore::registry::Certificate {
-    fn from(cert: &Certificate) -> Self {
-        match cert {
-            Certificate::Der(data) => sigstore::registry::Certificate {
-                encoding: sigstore::registry::CertificateEncoding::Der,
-                data: data.clone(),
-            },
-            Certificate::Pem(data) => sigstore::registry::Certificate {
-                encoding: sigstore::registry::CertificateEncoding::Pem,
-                data: data.clone(),
-            },
-        }
-    }
-}
-
 impl TryFrom<&Certificate> for rustls_pki_types::CertificateDer<'_> {
     type Error = &'static str;
 
@@ -212,40 +197,6 @@ impl From<Sources> for oci_client::client::ClientConfig {
             extra_root_certificates,
             platform_resolver: None,
             ..Default::default()
-        }
-    }
-}
-
-impl From<Sources> for sigstore::registry::ClientConfig {
-    fn from(sources: Sources) -> Self {
-        let protocol = if sources.insecure_sources.is_empty() {
-            sigstore::registry::ClientProtocol::Https
-        } else {
-            let insecure: Vec<String> = sources.insecure_sources.iter().cloned().collect();
-            sigstore::registry::ClientProtocol::HttpsExcept(insecure)
-        };
-
-        let extra_root_certificates: Vec<sigstore::registry::Certificate> = sources
-            .source_authorities
-            .0
-            .values()
-            .flat_map(|certs| {
-                certs
-                    .iter()
-                    .map(|c| c.into())
-                    .collect::<Vec<sigstore::registry::Certificate>>()
-            })
-            .collect();
-
-        let proxy_sources = sources.proxies();
-
-        sigstore::registry::ClientConfig {
-            accept_invalid_certificates: false,
-            protocol,
-            extra_root_certificates,
-            http_proxy: proxy_sources.http_proxy,
-            https_proxy: proxy_sources.https_proxy,
-            no_proxy: proxy_sources.no_proxy,
         }
     }
 }

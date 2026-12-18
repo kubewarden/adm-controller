@@ -1,15 +1,11 @@
-use std::{boxed::Box, collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 use serde::{Deserialize, Deserializer, Serialize};
-use sigstore::cosign::verification_constraint::VerificationConstraint;
 use url::Url;
 
 use crate::{
     errors::FailedToParseYamlDataError,
-    verify::{
-        errors::{VerifyError, VerifyResult},
-        verification_constraints,
-    },
+    verify::errors::{VerifyError, VerifyResult},
 };
 
 /// Alias to the type that is currently used to store the
@@ -79,45 +75,6 @@ pub enum Signature {
         repo: Option<String>,
         annotations: Option<BTreeMap<String, String>>,
     },
-}
-
-impl Signature {
-    pub fn verifier(&self) -> VerifyResult<Box<dyn VerificationConstraint>> {
-        match self {
-            Signature::PubKey {
-                owner,
-                key,
-                annotations,
-            } => {
-                let vc = verification_constraints::PublicKeyAndAnnotationsVerifier::new(
-                    owner.as_ref().map(|r| r.as_str()),
-                    key,
-                    annotations.as_ref(),
-                )?;
-                Ok(Box::new(vc))
-            }
-            Signature::GenericIssuer {
-                issuer,
-                subject,
-                annotations,
-            } => Ok(Box::new(
-                verification_constraints::GenericIssuerSubjectVerifier::new(
-                    issuer,
-                    subject,
-                    annotations.as_ref(),
-                ),
-            )),
-            Signature::GithubAction {
-                owner,
-                repo,
-                annotations,
-            } => Ok(Box::new(verification_constraints::GitHubVerifier::new(
-                owner,
-                repo.as_ref().map(|r| r.as_str()),
-                annotations.as_ref(),
-            ))),
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

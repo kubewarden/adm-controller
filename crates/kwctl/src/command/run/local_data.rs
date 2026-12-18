@@ -68,13 +68,7 @@ async fn pull_all(
                     .get(&uri)
                     .ok_or_else(|| anyhow!("No digest found for {}", uri))?;
 
-                verify::verify_local_checksum(
-                    &policy,
-                    sources,
-                    digest,
-                    cfg.sigstore_trust_root.clone(),
-                )
-                .await?
+                verify::verify_local_checksum(&policy, sources, digest).await?
             }
 
             local_paths.insert(uri, policy.local_path);

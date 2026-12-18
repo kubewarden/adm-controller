@@ -826,36 +826,20 @@ async fn test_context_aware_group_policy_host_capability(
 async fn test_verified_policy() {
     setup();
 
-    let verification_cfg_yml = r#"---
-    allOf:
-      - kind: pubKey
-        owner: pubkey1.pub
-        key: |
-              -----BEGIN PUBLIC KEY-----
-              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQiTy5S+2JFvVlhUwWPLziM7iTM2j
-              byLgh2IjpNQN0Uio/9pZOTP/CsJmXoUNshfpTUHd3OxgHgz/6adtf2nBwQ==
-              -----END PUBLIC KEY-----
-        annotations:
-          env: prod
-          stable: "true"
-      - kind: pubKey
-        owner: pubkey2.pub
-        key: |
-              -----BEGIN PUBLIC KEY-----
-              MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEx0HuqSss8DUIIUg3I006b1EQjj3Q
-              igsTrvZ/Q3+h+81DkNJg4LzID1rz0UJFUcdzI5NqlFLSTDIQw0gVKOiK7g==
-              -----END PUBLIC KEY-----
-        annotations:
-          env: prod
-        "#;
-    let verification_config = serde_yaml::from_str::<VerificationConfigV1>(verification_cfg_yml)
-        .expect("Cannot parse verification config");
+    let verification_config = serde_yaml::from_str::<VerificationConfigV1>(
+        r#"allOf:
+  - kind: githubAction
+    owner: kubewarden
+    repo: pod-privileged-policy
+"#,
+    )
+    .expect("parse the verification configuration");
 
     let mut config = default_test_config();
     config.policies = HashMap::from([(
         "pod-privileged".to_owned(),
         PolicyOrPolicyGroup::Policy {
-            module: "ghcr.io/kubewarden/tests/pod-privileged:v0.2.1".to_owned(),
+            module: "ghcr.io/kubewarden/policies/pod-privileged@sha256:8b87332e6eacf1bf1ea3a812e42f5467db69f5c4820956fb0b27e9bca383d0e0".to_owned(),
             policy_mode: PolicyMode::Protect,
             allowed_to_mutate: None,
             settings: None,

@@ -26,7 +26,10 @@ use crate::{
     sources::{Certificate, SourceError, SourceResult, Sources},
 };
 
+pub(crate) mod cosign;
 pub mod errors;
+
+pub use cosign::{CosignBundle, CosignSignatures};
 
 lazy_static! {
     static ref SHA256_DIGEST_RE: Regex = Regex::new(r"[A-Fa-f0-9]{64}").unwrap();

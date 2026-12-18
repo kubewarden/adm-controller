@@ -1,568 +1,257 @@
-use std::{convert::TryFrom, str::FromStr, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
-use oci_client::{Reference, manifest::WASM_LAYER_MEDIA_TYPE, secrets::RegistryAuth};
-use sigstore::{
-    cosign::{self, ClientBuilder, CosignCapabilities, signature_layers::SignatureLayer},
-    errors::SigstoreError,
-    registry::oci_reference::OciReference,
-    trust::sigstore::SigstoreTrustRoot,
-};
-use tokio::sync::Mutex;
-use tracing::{debug, error, info, warn};
+use oci_client::manifest::{OciManifest, WASM_LAYER_MEDIA_TYPE};
+use tracing::debug;
 
 use crate::{
     Registry,
-    errors::FailedToParseYamlDataError,
     policy::Policy,
-    registry::build_fully_resolved_reference,
+    registry::{CosignSignatures, build_fully_resolved_reference},
     sources::Sources,
     verify::{
-        config::Signature,
+        bundles::CertificateSignaturePolicy,
+        config::{LatestVerificationConfig, Signature},
         errors::{VerifyError, VerifyResult},
+        trust::BundleVerifier,
     },
 };
 
+pub mod bundles;
 pub mod config;
 pub mod errors;
-pub mod verification_constraints;
+pub mod trust;
+mod verification_constraints;
 
-/// This structure simplifies the process of policy verification
-/// using Sigstore
+/// Verifies OCI image signatures and, for policies, checks the local Wasm checksum.
 #[derive(Clone)]
 pub struct Verifier {
-    cosign_client: Arc<Mutex<sigstore::cosign::Client>>,
+    sigstore_verifier: Option<Arc<BundleVerifier>>,
     sources: Option<Sources>,
 }
 
 impl Verifier {
-    /// Creates a new verifier that leverages an already existing
-    /// Cosign client.
-    pub fn new_from_cosign_client(
-        cosign_client: Arc<Mutex<sigstore::cosign::Client>>,
-        sources: Option<Sources>,
-    ) -> Self {
+    pub fn new(sources: Option<Sources>, sigstore_verifier: Option<Arc<BundleVerifier>>) -> Self {
         Self {
-            cosign_client,
+            sigstore_verifier,
             sources,
         }
     }
 
-    /// Creates a new verifier using the `Sources` provided. These are
-    /// later used to interact with remote OCI registries.
-    pub async fn new(
-        sources: Option<Sources>,
-        trust_root: Option<Arc<SigstoreTrustRoot>>,
-    ) -> VerifyResult<Self> {
-        let client_config: sigstore::registry::ClientConfig =
-            sources.clone().unwrap_or_default().into();
-        let mut cosign_client_builder =
-            ClientBuilder::default().with_oci_client_config(client_config);
-        let cosign_client = match trust_root {
-            Some(trust_root) => {
-                cosign_client_builder =
-                    cosign_client_builder.with_trust_repository(trust_root.as_ref())?;
-                cosign_client_builder.build()?
-            }
-            None => {
-                warn!(
-                    "Sigstore Verifier created without Fulcio data: keyless signatures are going to be discarded because they cannot be verified"
-                );
-                warn!(
-                    "Sigstore Verifier created without Rekor data: transparency log data won't be used"
-                );
-                warn!("Sigstore capabilities are going to be limited");
-
-                cosign_client_builder.build()?
-            }
-        };
-
-        Ok(Verifier {
-            cosign_client: Arc::new(Mutex::new(cosign_client)),
-            sources,
-        })
+    async fn discover(&self, image: &str) -> VerifyResult<CosignSignatures> {
+        let discovered = Registry::new()
+            .discover_cosign_signatures(image, self.sources.as_ref())
+            .await?;
+        if discovered.bundles.is_empty() {
+            return Err(VerifyError::ImageVerificationError(format!(
+                "no signatures found for image: {image} (expected modern Cosign bundles)"
+            )));
+        }
+        Ok(discovered)
     }
 
-    /// Verifies the given policy using the LatestVerificationConfig provided by
-    /// the user.
-    ///
-    /// In case of success, returns the manifest digest of the verified policy.
-    ///
-    /// Note well: this method doesn't compare the checksum of a possible local
-    /// file with the one inside of the signed (and verified) manifest, as that
-    /// can only be done with certainty after pulling the policy.
-    ///
-    /// Note well: right now, verification can be done only against policies
-    /// that are stored inside of OCI registries.
+    /// Check the configured rules and return the exact manifest digest that was verified.
     pub async fn verify(
         &self,
-        image_url: &str,
-        verification_config: &config::LatestVerificationConfig,
+        image: &str,
+        config: &LatestVerificationConfig,
     ) -> VerifyResult<String> {
-        let (source_image_digest, trusted_layers) =
-            fetch_sigstore_remote_data(&self.cosign_client, image_url).await?;
-
-        // verify signatures against our config:
-        //
-        verify_signatures_against_config(verification_config, &trusted_layers)?;
-
-        // everything is fine here:
-        debug!(
-            policy = image_url.to_string().as_str(),
-            "Policy successfully verified"
-        );
-        Ok(source_image_digest)
+        let verifier = self
+            .sigstore_verifier
+            .as_deref()
+            .ok_or(VerifyError::TrustUnavailable)?;
+        let discovered = self.discover(image).await?;
+        verify_rules(config, |rule| {
+            verification_constraints::satisfies_rule(verifier, &discovered, rule)
+        })?;
+        Ok(discovered.manifest_digest)
     }
 
-    /// Verifies the checksum of the local file by comparing it with the one
-    /// mentioned inside of the signed (and verified) manifest digest.
-    /// This ensures nobody tampered with the local policy.
-    ///
-    /// Note well: right now, verification can be done only against policies
-    /// that are stored inside of OCI registries.
+    /// Verify a signature made with the supplied certificate and return its manifest digest.
+    pub async fn verify_certificate(
+        &self,
+        image: &str,
+        policy: &CertificateSignaturePolicy<'_>,
+        annotations: &BTreeMap<String, String>,
+    ) -> VerifyResult<String> {
+        let verifier = self
+            .sigstore_verifier
+            .as_deref()
+            .ok_or(VerifyError::TrustUnavailable)?;
+        let discovered = self.discover(image).await?;
+        for candidate in &discovered.bundles {
+            match bundles::verify_certificate(
+                verifier,
+                &discovered.manifest_digest,
+                &candidate.bundle,
+                policy,
+                annotations,
+            ) {
+                Ok(()) => return Ok(discovered.manifest_digest),
+                Err(error) => {
+                    debug!(digest = %candidate.layer.digest, %error, "certificate rule did not match bundle")
+                }
+            }
+        }
+        Err(VerifyError::ImageVerificationError(format!(
+            "Image verification failed: no bundle satisfies the certificate rule for {image}"
+        )))
+    }
+
+    /// Compare the local Wasm checksum with the Wasm layer in the verified manifest.
     pub async fn verify_local_file_checksum(
         &self,
         policy: &Policy,
         verified_manifest_digest: &str,
     ) -> VerifyResult<()> {
-        let image_name = policy.uri.trim_prefix("registry://");
-        if let Err(e) = Reference::try_from(image_name) {
-            return Err(VerifyError::InvalidOCIImageReferenceError(e));
-        }
-
+        let reference = build_fully_resolved_reference(&policy.uri)?;
         if !policy.local_path.exists() {
             return Err(VerifyError::MissingWasmFileError(
                 policy.local_path.display().to_string(),
             ));
         }
-
-        let registry = crate::registry::Registry::new();
-        let reference = oci_client::Reference::from_str(image_name)?;
-        let image_immutable_ref = format!(
-            "registry://{}/{}@{}",
+        let pinned = format!(
+            "registry://{}/{}@{verified_manifest_digest}",
             reference.registry(),
-            reference.repository(),
-            verified_manifest_digest
+            reference.repository()
         );
-        let manifest = registry
-            .manifest(&image_immutable_ref, self.sources.as_ref())
+        let manifest = Registry::new()
+            .manifest(&pinned, self.sources.as_ref())
             .await?;
-
-        let digests: Vec<String> = if let oci_client::manifest::OciManifest::Image(ref image) =
-            manifest
-        {
-            image
-                .layers
-                .iter()
-                .filter_map(|layer| match layer.media_type.as_str() {
-                    WASM_LAYER_MEDIA_TYPE => Some(layer.digest.clone()),
-                    _ => None,
-                })
-                .collect()
-        } else {
-            unreachable!(
-                "Expected Image, found ImageIndex manifest. This cannot happen, as oci clientConfig.platform_resolver is None and we will error earlier"
-            );
+        let OciManifest::Image(image) = manifest else {
+            return Err(VerifyError::ChecksumVerificationError(
+                "Cannot verify local file integrity: the signed manifest is an image index"
+                    .to_owned(),
+            ));
         };
-
-        if digests.len() != 1 {
-            error!(manifest = ?manifest, "The manifest is expected to have one WASM layer");
-            return Err(VerifyError::ChecksumVerificationError("Cannot verify local file integrity, the remote manifest doesn't have only one WASM layer".to_owned()));
+        let mut layers = image
+            .layers
+            .iter()
+            .filter(|layer| layer.media_type == WASM_LAYER_MEDIA_TYPE);
+        let wasm = layers.next().filter(|_| layers.next().is_none()).ok_or_else(|| {
+            VerifyError::ChecksumVerificationError("Cannot verify local file integrity: the signed manifest does not have exactly one Wasm layer".to_owned())
+        })?;
+        let expected = wasm.digest.strip_prefix("sha256:").ok_or_else(|| {
+            VerifyError::ChecksumVerificationError(
+                "Cannot verify local file integrity: the Wasm layer does not use a SHA-256 digest"
+                    .to_owned(),
+            )
+        })?;
+        let actual = policy.digest()?;
+        if actual != expected {
+            return Err(VerifyError::ChecksumVerificationError(format!(
+                "The digest of the local file doesn't match with the one reported inside of the signed manifest. Got {actual} instead of {expected}."
+            )));
         }
-        let expected_digest = digests[0]
-            .strip_prefix("sha256:")
-            .ok_or_else(|| VerifyError::ChecksumVerificationError("The checksum inside of the remote manifest is not using the sha256 hashing algorithm as expected.".to_owned()))?;
-
-        let file_digest = policy.digest()?;
-        if file_digest != expected_digest {
-            Err(VerifyError::ChecksumVerificationError(format!(
-                "The digest of the local file doesn't match with the one reported inside of the signed manifest. Got {file_digest} instead of {expected_digest}"
-            )))
-        } else {
-            info!("Local file checksum verification passed");
-            Ok(())
-        }
+        Ok(())
     }
 }
 
-/// Verifies the trusted layers against the VerificationConfig passed to it.
-/// It does that by creating the verification constraints from the config, and
-/// then filtering the trusted_layers with the corresponding constraints.
-fn verify_signatures_against_config(
-    verification_config: &config::LatestVerificationConfig,
-    trusted_layers: &[SignatureLayer],
+fn verify_rules(
+    config: &LatestVerificationConfig,
+    matches: impl Fn(&Signature) -> bool,
 ) -> VerifyResult<()> {
-    // filter trusted_layers against our verification constraints:
-    //
-    if verification_config.all_of.is_none() && verification_config.any_of.is_none() {
-        // deserialized config is already sanitized, and should not reach here anyways
+    if config.all_of.is_none() && config.any_of.is_none() {
         return Err(VerifyError::ImageVerificationError(
             "Image verification failed: no signatures to verify".to_owned(),
         ));
     }
-
-    use rayon::prelude::*;
-
-    if let Some(ref signatures_all_of) = verification_config.all_of {
-        let unsatisfied_signatures: Vec<&Signature> = signatures_all_of
-            .par_iter()
-            .filter(|signature| match signature.verifier() {
-                Ok(verifier) => {
-                    let constraints = [verifier];
-                    let is_satisfied =
-                        cosign::verify_constraints(trusted_layers, constraints.iter());
-                    match is_satisfied {
-                        Ok(_) => {
-                            debug!(
-                                "Constraint satisfied:\n{}",
-                                &serde_yaml::to_string(signature).unwrap()
-                            );
-                            false
-                        }
-                        Err(_) => true, //filter into unsatisfied_signatures
-                    }
-                }
-                Err(error) => {
-                    info!(?error, ?signature, "Cannot create verifier for signature");
-                    true
-                }
-            })
-            .collect();
-        if !unsatisfied_signatures.is_empty() {
-            let mut errormsg = "Image verification failed: missing signatures\n".to_string();
-            errormsg.push_str("The following constraints were not satisfied:\n");
-            for s in unsatisfied_signatures {
-                errormsg.push_str(&serde_yaml::to_string(s).map_err(FailedToParseYamlDataError)?);
-            }
-            return Err(VerifyError::ImageVerificationError(errormsg));
+    if let Some(all_of) = &config.all_of {
+        if all_of.is_empty() {
+            return Err(VerifyError::ImageVerificationError(
+                "Image verification failed: allOf is empty".to_owned(),
+            ));
+        }
+        let missing: Vec<_> = all_of.iter().filter(|rule| !matches(rule)).collect();
+        if !missing.is_empty() {
+            return Err(missing_rules(
+                "Image verification failed: missing signatures",
+                &missing,
+            )?);
         }
     }
-
-    if let Some(ref signatures_any_of) = verification_config.any_of {
-        let unsatisfied_signatures: Vec<&Signature> = signatures_any_of
+    if let Some(any_of) = &config.any_of {
+        let minimum = usize::from(any_of.minimum_matches);
+        if minimum == 0 || minimum > any_of.signatures.len() {
+            return Err(VerifyError::ImageVerificationError(
+                "Image verification failed: invalid minimumMatches".to_owned(),
+            ));
+        }
+        let missing: Vec<_> = any_of
             .signatures
-            .par_iter()
-            .filter(|signature| match signature.verifier() {
-                Ok(verifier) => {
-                    let constraints = [verifier];
-                    cosign::verify_constraints(trusted_layers, constraints.iter()).is_err()
-                }
-                Err(error) => {
-                    info!(?error, ?signature, "Cannot create verifier for signature");
-                    true
-                }
-            })
+            .iter()
+            .filter(|rule| !matches(rule))
             .collect();
-        {
-            let num_satisfied_constraints =
-                signatures_any_of.signatures.len() - unsatisfied_signatures.len();
-            let minimum_matches: usize = signatures_any_of.minimum_matches.into();
-
-            if num_satisfied_constraints < minimum_matches {
-                let mut errormsg = format!(
-                    "Image verification failed: minimum number of signatures not reached: needed {}, got {}",
-                    signatures_any_of.minimum_matches, num_satisfied_constraints
-                );
-                errormsg.push_str("\nThe following constraints were not satisfied:\n");
-                for s in unsatisfied_signatures.iter() {
-                    errormsg
-                        .push_str(&serde_yaml::to_string(s).map_err(FailedToParseYamlDataError)?);
-                }
-                return Err(VerifyError::ImageVerificationError(errormsg));
-            }
+        let matched = any_of.signatures.len() - missing.len();
+        if matched < minimum {
+            return Err(missing_rules(
+                &format!(
+                    "Image verification failed: minimum number of signatures not reached: needed {minimum}, got {matched}"
+                ),
+                &missing,
+            )?);
         }
     }
     Ok(())
 }
 
-/// Fetch the sigstore signature data
-/// Returns:
-/// * String holding the source image digest
-/// * List of signature layers
-pub async fn fetch_sigstore_remote_data(
-    cosign_client_input: &Arc<Mutex<cosign::Client>>,
-    image_url: &str,
-) -> VerifyResult<(String, Vec<SignatureLayer>)> {
-    let mut cosign_client = cosign_client_input.lock().await;
-
-    // obtain registry auth:
-    let reference = build_fully_resolved_reference(image_url)?;
-    let auth = Registry::auth(reference.registry());
-
-    let sigstore_auth = match auth {
-        RegistryAuth::Anonymous => sigstore::registry::Auth::Anonymous,
-        RegistryAuth::Basic(username, password) => {
-            sigstore::registry::Auth::Basic(username, password)
-        }
-        RegistryAuth::Bearer(token) => sigstore::registry::Auth::Bearer(token),
-    };
-
-    // obtain all signatures of image:
-    //
-    // trusted_signature_layers() will error early if cosign_client using
-    // Fulcio,Rekor certs and signatures are not verified
-    let image_name = reference.whole();
-    let image_oci_ref = OciReference::from_str(&image_name)
-        .map_err(VerifyError::FailedToFetchTrustedLayersError)?;
-    let (_, source_image_digest) = cosign_client
-        .triangulate(&image_oci_ref, &sigstore_auth)
-        .await
-        .map_err(VerifyError::FailedToFetchTrustedLayersError)?;
-
-    // get trusted layers
-    let layers = cosign_client
-        .trusted_signature_layers(&sigstore_auth, &image_oci_ref)
-        .await
-        .map_err(|e| match e {
-            SigstoreError::RegistryPullManifestError { image: _, error: _ } => {
-                VerifyError::ImageVerificationError(format!(
-                    "no signatures found for image: {image_name} "
-                ))
-            }
-            e => VerifyError::FailedToFetchTrustedLayersError(e),
-        })?;
-    Ok((source_image_digest, layers))
+fn missing_rules(message: &str, missing: &[&Signature]) -> VerifyResult<VerifyError> {
+    let rules =
+        serde_yaml::to_string(missing).map_err(crate::errors::FailedToParseYamlDataError)?;
+    Ok(VerifyError::ImageVerificationError(format!(
+        "{message}\nThe following constraints were not satisfied:\n{rules}"
+    )))
 }
 
 #[cfg(test)]
 mod tests {
-    use config::{AnyOf, LatestVerificationConfig, Signature, Subject};
-    use cosign::signature_layers::CertificateSubject;
-    use sigstore::cosign::{
-        payload::simple_signing::SimpleSigning, signature_layers::CertificateSignature,
-    };
+    use rstest::rstest;
 
     use super::*;
+    use crate::verify::config::AnyOf;
 
-    fn build_signature_layers_keyless(
-        issuer: Option<String>,
-        subject: CertificateSubject,
-    ) -> SignatureLayer {
-        let pub_key = r#"-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELKhD7F5OKy77Z582Y6h0u1J3GNA+
-kvUsh4eKpd1lwkDAzfFDs7yXEExsEkPPuiQJBelDT68n7PDIWB/QEY7mrA==
------END PUBLIC KEY-----"#;
-        let verification_key =
-            sigstore::crypto::CosignVerificationKey::try_from_pem(pub_key.as_bytes())
-                .expect("Cannot create CosignVerificationKey");
-
-        let raw_data = r#"{"critical":{"identity":{"docker-reference":"registry-testing.svc.lan/kubewarden/disallow-service-nodeport"},"image":{"docker-manifest-digest":"sha256:5f481572d088dc4023afb35fced9530ced3d9b03bf7299c6f492163cb9f0452e"},"type":"cosign container image signature"},"optional":null}"#;
-        let raw_data = raw_data.as_bytes().to_vec();
-        let signature = "MEUCIGqWScz7s9aP2sGXNFKeqivw3B6kPRs56AITIHnvd5igAiEA1kzbaV2Y5yPE81EN92NUFOl31LLJSvwsjFQ07m2XqaA=".to_string();
-
-        let simple_signing: SimpleSigning =
-            serde_json::from_slice(&raw_data).expect("Cannot deserialize SimpleSigning");
-
-        let certificate_signature = Some(CertificateSignature {
-            verification_key,
-            issuer,
-            subject,
-            github_workflow_trigger: None,
-            github_workflow_sha: None,
-            github_workflow_name: None,
-            github_workflow_repository: None,
-            github_workflow_ref: None,
-        });
-
-        SignatureLayer {
-            simple_signing,
-            oci_digest: "not relevant".to_string(),
-            certificate_signature,
-            bundle: None,
-            signature: Some(signature),
-            raw_data,
-        }
-    }
-
-    fn generic_issuer(issuer: &str, subject_str: &str) -> config::Signature {
-        let subject = Subject::Equal(subject_str.to_string());
-        Signature::GenericIssuer {
-            issuer: issuer.to_string(),
-            subject,
+    fn rule(owner: &str) -> Signature {
+        Signature::GithubAction {
+            owner: owner.to_owned(),
+            repo: None,
             annotations: None,
         }
     }
 
-    fn signature_layer(issuer: &str, subject_str: &str) -> SignatureLayer {
-        let certificate_subject = CertificateSubject::Email(subject_str.to_string());
-        build_signature_layers_keyless(Some(issuer.to_string()), certificate_subject)
-    }
-
-    #[test]
-    fn test_verify_config() {
-        // build verification config:
-        let signatures_all_of: Vec<Signature> = vec![generic_issuer(
-            "https://github.com/login/oauth",
-            "user1@provider.com",
-        )];
-        let signatures_any_of: Vec<Signature> = vec![generic_issuer(
-            "https://github.com/login/oauth",
-            "user2@provider.com",
-        )];
-        let verification_config = LatestVerificationConfig {
-            all_of: Some(signatures_all_of),
+    #[rstest]
+    #[case::all_of_and_quorum("allowed", 1, None)]
+    #[case::wrong_all_of("denied", 1, Some("missing signatures"))]
+    #[case::insufficient_quorum(
+        "allowed",
+        2,
+        Some("minimum number of signatures not reached: needed 2, got 1")
+    )]
+    #[case::zero_quorum("allowed", 0, Some("invalid minimumMatches"))]
+    fn applies_all_of_and_any_of_independently(
+        #[case] required: &str,
+        #[case] minimum: u8,
+        #[case] expected_error: Option<&str>,
+    ) {
+        let config = LatestVerificationConfig {
+            all_of: Some(vec![rule(required)]),
             any_of: Some(AnyOf {
-                minimum_matches: 1,
-                signatures: signatures_any_of,
+                minimum_matches: minimum,
+                signatures: vec![rule("allowed"), rule("denied")],
             }),
         };
-
-        // build trusted layers:
-        let trusted_layers: Vec<SignatureLayer> = vec![
-            signature_layer("https://github.com/login/oauth", "user1@provider.com"),
-            signature_layer("https://github.com/login/oauth", "user2@provider.com"),
-        ];
-
-        assert!(verify_signatures_against_config(&verification_config, &trusted_layers).is_ok());
-    }
-
-    //#[should_panic(expected = "Image verification failed: no signatures to verify")]
-    #[test]
-    fn test_verify_config_missing_both_any_of_all_of() {
-        // build verification config:
-        let verification_config = LatestVerificationConfig {
-            all_of: None,
-            any_of: None,
-        };
-
-        // build trusted layers:
-        let trusted_layers: Vec<SignatureLayer> = vec![signature_layer(
-            "https://github.com/login/oauth",
-            "user-unrelated@provider.com",
-        )];
-
-        let error = verify_signatures_against_config(&verification_config, &trusted_layers);
-        let expected_msg = "Image verification failed: no signatures to verify";
-        assert!(
-            matches!(error, Err(VerifyError::ImageVerificationError(msg)) if msg == expected_msg)
+        let result = verify_rules(
+            &config,
+            |rule| matches!(rule, Signature::GithubAction { owner, .. } if owner == "allowed"),
         );
-    }
-
-    #[test]
-    fn test_verify_config_not_matching_all_of() {
-        // build verification config:
-        let signatures_all_of: Vec<Signature> = vec![generic_issuer(
-            "https://github.com/login/oauth",
-            "user1@provider.com",
-        )];
-        let verification_config = LatestVerificationConfig {
-            all_of: Some(signatures_all_of),
-            any_of: None,
-        };
-
-        // build trusted layers:
-        let trusted_layers: Vec<SignatureLayer> = vec![signature_layer(
-            "https://github.com/login/oauth",
-            "user-unrelated@provider.com",
-        )];
-
-        let error = verify_signatures_against_config(&verification_config, &trusted_layers);
-        assert!(error.is_err());
-        let expected_msg = r#"Image verification failed: missing signatures
-The following constraints were not satisfied:
-kind: genericIssuer
-issuer: https://github.com/login/oauth
-subject: !equal user1@provider.com
-annotations: null
-"#;
-        assert!(
-            matches!(error, Err(VerifyError::ImageVerificationError(msg)) if msg == expected_msg)
-        );
-    }
-
-    #[test]
-    fn test_verify_config_missing_signatures_all_of() {
-        // build verification config:
-        let signatures_all_of: Vec<Signature> = vec![
-            generic_issuer("https://github.com/login/oauth", "user1@provider.com"),
-            generic_issuer("https://github.com/login/oauth", "user2@provider.com"),
-            generic_issuer("https://github.com/login/oauth", "user3@provider.com"),
-        ];
-        let verification_config = LatestVerificationConfig {
-            all_of: Some(signatures_all_of),
-            any_of: None,
-        };
-
-        // build trusted layers:
-        let trusted_layers: Vec<SignatureLayer> = vec![
-            signature_layer("https://github.com/login/oauth", "user1@provider.com"),
-            signature_layer("https://github.com/login/oauth", "user2@provider.com"),
-        ];
-
-        let error = verify_signatures_against_config(&verification_config, &trusted_layers);
-        assert!(error.is_err());
-        let expected_msg = r#"Image verification failed: missing signatures
-The following constraints were not satisfied:
-kind: genericIssuer
-issuer: https://github.com/login/oauth
-subject: !equal user3@provider.com
-annotations: null
-"#;
-        assert!(
-            matches!(error, Err(VerifyError::ImageVerificationError(msg)) if msg == expected_msg)
-        );
-    }
-
-    #[test]
-    fn test_verify_config_missing_signatures_any_of() {
-        // build verification config:
-        let signatures_any_of: Vec<Signature> = vec![
-            generic_issuer("https://github.com/login/oauth", "user1@provider.com"),
-            generic_issuer("https://github.com/login/oauth", "user2@provider.com"),
-            generic_issuer("https://github.com/login/oauth", "user3@provider.com"),
-        ];
-        let verification_config = LatestVerificationConfig {
-            all_of: None,
-            any_of: Some(AnyOf {
-                minimum_matches: 2,
-                signatures: signatures_any_of,
-            }),
-        };
-
-        // build trusted layers:
-        let trusted_layers: Vec<SignatureLayer> = vec![signature_layer(
-            "https://github.com/login/oauth",
-            "user1@provider.com",
-        )];
-
-        let error = verify_signatures_against_config(&verification_config, &trusted_layers);
-        let expected_msg = r#"Image verification failed: minimum number of signatures not reached: needed 2, got 1
-The following constraints were not satisfied:
-kind: genericIssuer
-issuer: https://github.com/login/oauth
-subject: !equal user2@provider.com
-annotations: null
-kind: genericIssuer
-issuer: https://github.com/login/oauth
-subject: !equal user3@provider.com
-annotations: null
-"#;
-        assert!(
-            matches!(error, Err(VerifyError::ImageVerificationError(msg)) if msg == expected_msg)
-        );
-    }
-
-    #[test]
-    fn test_verify_config_quorum_signatures_any_of() {
-        // build verification config:
-        let signatures_any_of: Vec<Signature> = vec![
-            generic_issuer("https://github.com/login/oauth", "user1@provider.com"),
-            generic_issuer("https://github.com/login/oauth", "user2@provider.com"),
-            generic_issuer("https://github.com/login/oauth", "user3@provider.com"),
-        ];
-        let verification_config = LatestVerificationConfig {
-            all_of: None,
-            any_of: Some(AnyOf {
-                minimum_matches: 2,
-                signatures: signatures_any_of,
-            }),
-        };
-
-        // build trusted layers:
-        let trusted_layers: Vec<SignatureLayer> = vec![
-            signature_layer("https://github.com/login/oauth", "user1@provider.com"),
-            signature_layer("https://github.com/login/oauth", "user2@provider.com"),
-        ];
-
-        assert!(verify_signatures_against_config(&verification_config, &trusted_layers).is_ok());
+        match expected_error {
+            None => result.expect("the allowed owner satisfies both rules"),
+            Some(expected) => {
+                let error = result.expect_err("the rules must reject this case");
+                assert!(
+                    matches!(error, VerifyError::ImageVerificationError(ref message)
+                    if message.lines().next() == Some(format!("Image verification failed: {expected}").as_str())),
+                    "unexpected verification error: {error}"
+                );
+            }
+        }
     }
 }
