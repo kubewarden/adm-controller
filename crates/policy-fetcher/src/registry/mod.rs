@@ -337,22 +337,23 @@ impl Registry {
         // even for an @sha512 destination. Allow the registry to use a
         // different algorithm without weakening the integrity check: verify
         // both digests against the canonical manifest bytes Client::push sent.
+        let mut body = Vec::new();
         if let OciDistributionError::DigestError(DigestError::VerificationError {
             expected,
             actual,
         }) = &error
             && actual.starts_with("sha512:")
             && reference.digest().is_none_or(|digest| digest == actual)
+            && manifest::OciManifest::Image(image_manifest)
+                .serialize(&mut serde_json::Serializer::with_formatter(
+                    &mut body,
+                    CanonicalFormatter::new(),
+                ))
+                .is_ok()
+            && *expected == format!("sha256:{}", hex::encode(Sha256::digest(&body)))
+            && *actual == format!("sha512:{}", hex::encode(Sha512::digest(&body)))
         {
-            let mut body = Vec::new();
-            manifest::OciManifest::Image(image_manifest).serialize(
-                &mut serde_json::Serializer::with_formatter(&mut body, CanonicalFormatter::new()),
-            )?;
-            if *expected == format!("sha256:{}", hex::encode(Sha256::digest(&body)))
-                && *actual == format!("sha512:{}", hex::encode(Sha512::digest(&body)))
-            {
-                return Ok(actual.clone());
-            }
+            return Ok(actual.clone());
         }
 
         Err(error.into())
