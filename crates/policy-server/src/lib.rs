@@ -414,3 +414,53 @@ async fn create_sigstore_verifier(config: &Config) -> Result<Arc<BundleVerifier>
     .await?;
     Ok(Arc::new(verifier))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use policy_evaluator::policy_fetcher::verify::trust::TrustError;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn startup_rejects_unavailable_trust_with_pubkey_verification() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let policies = dir.path().join("policies.yml");
+        fs::write(&policies, "{}")?;
+        let verification = dir.path().join("verification.yml");
+        fs::write(
+            &verification,
+            "apiVersion: v1\nallOf:\n  - kind: pubKey\n    key: test-key\n",
+        )?;
+
+        // A file in place of the cache directory makes TUF loading fail before network access.
+        let cache = dir.path().join("sigstore-cache");
+        fs::write(&cache, "")?;
+        let policies_flag = format!("--policies={}", policies.display());
+        let verification_flag = format!("--verification-path={}", verification.display());
+        let cache_flag = format!("--sigstore-cache-dir={}", cache.display());
+        let matches = cli::build_cli().try_get_matches_from([
+            "policy-server",
+            &policies_flag,
+            &verification_flag,
+            &cache_flag,
+        ])?;
+        let mut config = Config::from_args(&matches)?;
+        // Exercise the verification-only guard, not the guard for an explicit trust file.
+        config.sigstore_trust_config_path = None;
+
+        let Err(error) = PolicyServer::new_from_config(config).await else {
+            panic!("startup succeeded without the required Sigstore trust material");
+        };
+        assert_eq!(
+            error.to_string(),
+            "Cannot load the required Sigstore trust material"
+        );
+        assert!(
+            matches!(error.downcast_ref::<TrustError>(), Some(TrustError::Tuf(_))),
+            "expected a TUF error, got {error:#}"
+        );
+        Ok(())
+    }
+}
