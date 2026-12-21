@@ -209,7 +209,7 @@ ZIZMOR_VERSION := 1.33.1
 # renovate: datasource=github-releases depName=crate-ci/typos extractVersion=^v(?<version>.*)$
 TYPOS_VERSION := 1.53.0
 # renovate: datasource=github-releases depName=aquasecurity/trivy extractVersion=^v(?<version>.*)$
-TRIVY_VERSION := 0.76.2
+TRIVY_VERSION := 0.77.0
 
 ## Tool Binaries
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)

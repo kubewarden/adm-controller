@@ -27,7 +27,7 @@ jobs:
       - name: Install Trivy
         env:
           # renovate: datasource=github-releases depName=aquasecurity/trivy extractVersion=^v(?<version>.*)$
-          TRIVY_VERSION: "0.76.2"
+          TRIVY_VERSION: "0.77.0"
         run: |
           set -euo pipefail
           tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
