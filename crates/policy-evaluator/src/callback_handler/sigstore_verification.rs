@@ -300,9 +300,7 @@ fn get_sigstore_certificate_verification_cache_key(
 
     hasher.update([u8::from(require_rekor_bundle)]);
 
-    let annotations = annotations
-        .into_iter()
-        .flat_map(BTreeMap::iter);
+    let annotations = annotations.into_iter().flat_map(BTreeMap::iter);
     for (key, value) in annotations {
         update_cache_key_part(&mut hasher, key.as_bytes());
         update_cache_key_part(&mut hasher, value.as_bytes());
