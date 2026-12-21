@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use policy_fetcher::{sigstore::trust::sigstore::SigstoreTrustRoot, sources::Sources};
+use policy_fetcher::{sources::Sources, verify::trust::BundleVerifier};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{CallbackHandler, oci, sigstore_verification};
@@ -14,7 +14,7 @@ pub struct CallbackHandlerBuilder {
     oci_sources: Option<Sources>,
     channel_buffer_size: usize,
     shutdown_channel: oneshot::Receiver<()>,
-    trust_root: Option<Arc<SigstoreTrustRoot>>,
+    sigstore_verifier: Option<Arc<BundleVerifier>>,
     kube_client: Option<kube::Client>,
 }
 
@@ -24,7 +24,7 @@ impl CallbackHandlerBuilder {
             oci_sources: None,
             shutdown_channel,
             channel_buffer_size: DEFAULT_CHANNEL_BUFF_SIZE,
-            trust_root: None,
+            sigstore_verifier: None,
             kube_client: None,
         }
     }
@@ -35,8 +35,8 @@ impl CallbackHandlerBuilder {
         self
     }
 
-    pub fn trust_root(mut self, trust_root: Option<Arc<SigstoreTrustRoot>>) -> Self {
-        self.trust_root = trust_root;
+    pub fn sigstore_verifier(mut self, verifier: Option<Arc<BundleVerifier>>) -> Self {
+        self.sigstore_verifier = verifier;
         self
     }
 
@@ -60,9 +60,7 @@ impl CallbackHandlerBuilder {
         let (tx, rx) = mpsc::channel::<CallbackRequest>(self.channel_buffer_size);
         let oci_client = Arc::new(oci::Client::new(self.oci_sources.clone()));
         let sigstore_client =
-            sigstore_verification::Client::new(self.oci_sources.clone(), self.trust_root.clone())
-                .await?
-                .to_owned();
+            sigstore_verification::Client::new(self.oci_sources, self.sigstore_verifier);
 
         let kubernetes_client = self.kube_client.map(super::kubernetes::Client::new);
 

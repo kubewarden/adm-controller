@@ -33,7 +33,7 @@
 #
 # Tools required (per stage):
 #   All stages:  kubectl, jq
-#   Stage 1:     kind, docker, ko, yq, cosign
+#   Stage 1:     kind, docker, ko, yq, cosign (v3.1.6 or later)
 #   Stage 2:     cosign, skopeo, kwctl
 #   Stage 3:     helm, cosign, skopeo (unless --skip-sign was also passed)
 
@@ -52,11 +52,14 @@ SETUP_KIND_SHA256=f59871b1704a97f8319552954b4bc721e68f7f7475f734cf2fc1a9f0ba8923
 # renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.42
 SETUP_SCAFFOLDING_SHA256=c1f7ecc8d45e946a78a0ce45079bacb27db9c9f3bcd0618476eed255fbd5d874
 
+# Use a release that still publishes the Rekor v1 manifests used by this test.
+SCAFFOLDING_STACK_VERSION=v0.7.33
+
 # ── Image references ──────────────────────────────────────────────────────────
 SOURCE_POLICY_IMAGE=ghcr.io/kubewarden/tests/pod-privileged:v0.2.5
-# The registry container listens on port 5001, reachable from both the host
-# and from inside the KinD cluster.
-TEST_POLICY_IMAGE=registry.local:5001/policies/testing:latest
+# Match the scaffolding setup and the kwctl and policy-server integration tests.
+REGISTRY=registry.local:5000
+TEST_POLICY_IMAGE=${REGISTRY}/policies/testing:latest
 
 # ── Kubewarden config ─────────────────────────────────────────────────────────
 KUBEWARDEN_NAMESPACE=kubewarden
@@ -160,13 +163,13 @@ function setup_kind_cluster() {
 function install_sigstore_scaffolding() {
     echo -e "${GREEN}Installing Sigstore scaffolding (Fulcio, Rekor, CTLog, TUF)...${NC}"
 
-    export KO_DOCKER_REPO=registry.local:5001/sigstore
+    export KO_DOCKER_REPO="${REGISTRY}/sigstore"
 
     curl -fLo /tmp/setup-scaffolding-from-release.sh \
         "https://github.com/sigstore/scaffolding/releases/download/${SCAFFOLDING_VERSION}/setup-scaffolding-from-release.sh"
     echo "${SETUP_SCAFFOLDING_SHA256}  /tmp/setup-scaffolding-from-release.sh" | sha256sum -c - || exit 1
     chmod u+x /tmp/setup-scaffolding-from-release.sh
-    /tmp/setup-scaffolding-from-release.sh
+    /tmp/setup-scaffolding-from-release.sh --release-version "${SCAFFOLDING_STACK_VERSION}"
 }
 
 function setup_env_vars() {
@@ -248,7 +251,7 @@ EOF
 
     cat > sources.yaml <<EOF
 insecure_sources:
-  - registry.local:5001
+  - ${REGISTRY}
 EOF
 
     echo -e "${GREEN}Generated: trusted_root.json, signing_config.json, trust_config.json, verification_config.yaml, sources.yaml${NC}"
@@ -341,16 +344,9 @@ function get_oidc_token() {
 function sign_image() {
     echo -e "${GREEN}Signing ${TEST_POLICY_IMAGE} with private Sigstore...${NC}"
 
-    # --new-bundle-format=false: the sigstore Rust crate in policy-server does
-    #   not yet support the new bundle format.
-    # --use-signing-config=false: use explicit --rekor-url/--fulcio-url rather
-    #   than signing_config.json so cosign doesn't pick up public Sigstore URLs.
     cosign sign --yes \
-        --rekor-url "${REKOR_URL}" \
-        --fulcio-url "${FULCIO_URL}" \
         --allow-http-registry \
-        --new-bundle-format=false \
-        --use-signing-config=false \
+        --signing-config signing_config.json \
         --trusted-root trusted_root.json \
         --identity-token "${OIDC_TOKEN}" \
         "${TEST_POLICY_IMAGE}"
@@ -362,8 +358,6 @@ function verify_image_cosign() {
     echo -e "${GREEN}Verifying signature on ${TEST_POLICY_IMAGE} with cosign...${NC}"
 
     cosign verify \
-        --new-bundle-format=false \
-        --rekor-url "${REKOR_URL}" \
         --allow-http-registry \
         --trusted-root trusted_root.json \
         --certificate-identity \
@@ -378,7 +372,7 @@ function verify_image_cosign() {
 function verify_image_kwctl() {
     # kwctl uses trust_config.json (ClientTrustConfig: trustedRoot + signingConfig)
     # and verification_config.yaml for Kubewarden admission constraints.
-    # sources.yaml declares registry.local:5001 as insecure so kwctl reaches it
+    # sources.yaml declares the local registry insecure so kwctl reaches it
     # over plain HTTP without TLS errors.
     echo -e "${GREEN}Verifying policy with kwctl...${NC}"
 
@@ -447,7 +441,7 @@ function configure_policy_server() {
         --set replicas=1 \
         --set 'policyServer.sigstoreTrustConfig'="$SIGSTORE_TRUST_CONFIGMAP" \
         --set 'policyServer.verificationConfig'="$VERIFICATION_CONFIGMAP" \
-        --set 'policyServer.insecureSources[0]=registry.local:5001' \
+        --set "policyServer.insecureSources[0]=${REGISTRY}" \
         --set 'policyServer.env[0].name=KUBEWARDEN_LOG_LEVEL' \
         --set 'policyServer.env[0].value=info' \
         --set 'policyServer.env[1].name=RUST_BACKTRACE' \

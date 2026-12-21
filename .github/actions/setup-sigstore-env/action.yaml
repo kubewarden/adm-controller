@@ -7,6 +7,8 @@ runs:
   using: "composite"
   steps:
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      with:
+        cosign-release: 'v3.1.6'
     - uses: sigstore/scaffolding/actions/setup@56c04bba6ea9340461c9e9106a6b9b7ce5cda324 # v0.7.42
       with:
         # Pin the release installed by the action. Without this it defaults to
@@ -68,23 +70,17 @@ runs:
       run: |
         # Copy a testing policy to a local registry
         skopeo copy --dest-tls-verify=false docker://ghcr.io/kubewarden/tests/pod-privileged:v0.2.5 docker://registry.local:5000/policies/testing:latest
-        # cosign command cannot use the new bundle format because sigstore
-        # rust crate still does not support it
-        cosign sign --yes --rekor-url ${REKOR_URL} \
-          --fulcio-url ${FULCIO_URL} \
+        cosign sign --yes \
           --allow-http-registry \
-          --new-bundle-format=false \
-          --use-signing-config=false \
-          --identity-token $(curl -s $ISSUER_URL) \
+          --signing-config signing_config.json \
+          --trusted-root trusted_root.json \
+          --identity-token "$(curl --fail --silent --show-error "$ISSUER_URL")" \
           registry.local:5000/policies/testing:latest
     - name: Verify signature to ensure that everything worked
       shell: bash
       run: |
-        # cosign command cannot use the new bundle format because sigstore
-        # rust crate still does not support it
         cosign verify \
-          --new-bundle-format=false \
-          --rekor-url "${REKOR_URL}" \
+          --trusted-root trusted_root.json \
           --allow-http-registry \
           --certificate-identity "https://kubernetes.io/namespaces/default/serviceaccounts/default" \
           --certificate-oidc-issuer "https://kubernetes.default.svc.cluster.local" \

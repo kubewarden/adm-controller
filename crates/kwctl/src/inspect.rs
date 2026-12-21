@@ -1,9 +1,4 @@
-use std::{
-    collections::HashMap,
-    convert::TryFrom,
-    io::{self},
-    str::FromStr,
-};
+use std::{convert::TryFrom, io};
 
 use anyhow::{Result, anyhow};
 use ferricel_core::{ModuleInfo, inspect as ferricel_inspect};
@@ -12,17 +7,7 @@ use policy_evaluator::{
     constants::*,
     policy_evaluator::PolicyExecutionMode,
     policy_fetcher::{
-        oci_client::{
-            manifest::{OciImageManifest, OciManifest},
-            secrets::RegistryAuth,
-        },
-        registry::Registry,
-        sigstore::{
-            cosign::{ClientBuilder, CosignCapabilities},
-            registry::{Auth, ClientConfig, oci_reference::OciReference},
-        },
-        sources::Sources,
-        store::Store,
+        oci_client::manifest::OciDescriptor, registry::Registry, sources::Sources, store::Store,
     },
     policy_metadata::Metadata,
 };
@@ -65,32 +50,19 @@ pub(crate) async fn inspect(
         }
     };
 
-    if no_signatures {
+    if no_signatures || !uri.starts_with("registry://") {
         return Ok(());
     }
 
-    let signatures = fetch_signatures_manifest(&uri, sources).await;
-    match signatures {
+    match Registry::new()
+        .discover_cosign_signatures(&uri, sources.as_ref())
+        .await
+    {
         Ok(signatures) => {
-            if let Some(signatures) = signatures {
-                let sigstore_printer = SignaturesPrinter::from(&output);
-                sigstore_printer.print(&signatures);
-            }
+            let layers = signatures.bundles.iter().map(|candidate| &candidate.layer);
+            print!("{}", render_discovered_signatures(&output, layers)?);
         }
-        Err(error) => {
-            println!();
-            if error
-                .to_string()
-                .as_str()
-                .starts_with("OCI API error: manifest unknown on")
-            {
-                println!("No sigstore signatures found");
-            } else {
-                println!(
-                    "Cannot determine if the policy has been signed. There was an error while attempting to fetch its signatures from the remote registry: {error} "
-                )
-            }
-        }
+        Err(error) => eprintln!("Cannot list Sigstore signatures for {uri}: {error}"),
     }
 
     Ok(())
@@ -285,53 +257,51 @@ impl MetadataPrinter {
     }
 }
 
-enum SignaturesPrinter {
-    Yaml,
-    Pretty,
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiscoveredBundle<'a> {
+    digest: &'a str,
+    media_type: &'a str,
+    size: i64,
 }
 
-impl From<&OutputType> for SignaturesPrinter {
-    fn from(output_type: &OutputType) -> Self {
-        match output_type {
-            OutputType::Yaml => Self::Yaml,
-            OutputType::Pretty => Self::Pretty,
+#[derive(serde::Serialize)]
+struct DiscoveredSignaturesReport<'a> {
+    signatures: Vec<DiscoveredBundle<'a>>,
+}
+
+fn render_discovered_signatures<'a>(
+    output: &OutputType,
+    layers: impl Iterator<Item = &'a OciDescriptor>,
+) -> Result<String> {
+    let mut layers = layers.peekable();
+    match output {
+        OutputType::Yaml => {
+            let signatures = layers
+                .map(|layer| DiscoveredBundle {
+                    digest: &layer.digest,
+                    media_type: &layer.media_type,
+                    size: layer.size,
+                })
+                .collect();
+            Ok(serde_yaml::to_string(&DiscoveredSignaturesReport {
+                signatures,
+            })?)
         }
-    }
-}
-
-impl SignaturesPrinter {
-    fn print(&self, signatures: &OciImageManifest) {
-        match self {
-            SignaturesPrinter::Yaml => {
-                let mut doc_entry: HashMap<String, &OciImageManifest> = HashMap::new();
-                doc_entry.insert("signatures".to_string(), signatures);
-
-                let signatures_yaml = serde_yaml::to_string(&doc_entry);
-                if let Ok(signatures_yaml) = signatures_yaml {
-                    print!("{signatures_yaml}")
-                }
+        OutputType::Pretty if layers.peek().is_none() => {
+            Ok("\nNo supported Sigstore signatures found\n".to_owned())
+        }
+        OutputType::Pretty => {
+            let mut output = "\nSigstore signatures (not verified)\n\n".to_owned();
+            for layer in layers {
+                let mut table = Table::new();
+                table.set_format(FormatBuilder::new().padding(0, 1).build());
+                table.add_row(row!["Digest: ", layer.digest]);
+                table.add_row(row!["Media type: ", layer.media_type]);
+                table.add_row(row!["Size: ", layer.size]);
+                output.push_str(&table.to_string());
             }
-            SignaturesPrinter::Pretty => {
-                println!();
-                println!("Sigstore signatures");
-                println!();
-
-                for layer in &signatures.layers {
-                    let mut table = Table::new();
-                    table.set_format(FormatBuilder::new().padding(0, 1).build());
-                    table.add_row(row![Fmbl -> "Digest: ", layer.digest]);
-                    table.add_row(row![Fmbl -> "Media type: ", layer.media_type]);
-                    table.add_row(row![Fmbl -> "Size: ", layer.size]);
-                    if let Some(annotations) = &layer.annotations {
-                        table.add_row(row![Fmbl -> "Annotations"]);
-                        for annotation in annotations.iter() {
-                            table.add_row(row![Fgbl -> annotation.0, annotation.1]);
-                        }
-                    }
-                    table.printstd();
-                    println!();
-                }
-            }
+            Ok(output)
         }
     }
 }
@@ -450,34 +420,44 @@ impl FerricelPrinter {
     }
 }
 
-async fn fetch_signatures_manifest(
-    uri: &str,
-    sources: Option<Sources>,
-) -> Result<Option<OciImageManifest>> {
-    let registry = Registry::new();
-    let client_config: ClientConfig = sources.clone().unwrap_or_default().into();
-    let mut client = ClientBuilder::default()
-        .with_oci_client_config(client_config)
-        .build()?;
-    let image_name = uri
-        .strip_prefix("registry://")
-        .ok_or_else(|| anyhow!("invalid uri"))?;
-    let image_ref = OciReference::from_str(image_name)?;
-    let auth = match Registry::auth(image_name) {
-        RegistryAuth::Anonymous => Auth::Anonymous,
-        RegistryAuth::Basic(username, password) => Auth::Basic(username, password),
-        RegistryAuth::Bearer(token) => Auth::Bearer(token),
-    };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let (cosign_signature_image, _source_image_digest) =
-        client.triangulate(&image_ref, &auth).await?;
+    #[test]
+    fn discovered_signatures_are_unverified_layer_details() {
+        let layer = OciDescriptor {
+            digest: "sha256:test".to_owned(),
+            media_type: "application/vnd.dev.sigstore.bundle.v0.3+json".to_owned(),
+            size: 123,
+            annotations: Some([("identity".to_owned(), "unverified claim".to_owned())].into()),
+            ..Default::default()
+        };
+        let pretty = render_discovered_signatures(&OutputType::Pretty, [&layer].into_iter())
+            .expect("render signature details");
+        assert!(pretty.contains("Sigstore signatures (not verified)"));
+        assert!(pretty.contains(&layer.digest));
+        assert!(!pretty.contains("unverified claim"));
 
-    let manifest = registry
-        .manifest(&cosign_signature_image.whole(), sources.as_ref())
-        .await?;
+        let yaml = render_discovered_signatures(&OutputType::Yaml, [&layer].into_iter())
+            .expect("render signature details as YAML");
+        let report: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("valid YAML report");
+        assert_eq!(
+            report["signatures"][0]["digest"].as_str(),
+            Some(layer.digest.as_str())
+        );
+        assert_eq!(report["signatures"][0]["size"].as_i64(), Some(layer.size));
+        assert!(!yaml.contains("unverified claim"));
+    }
 
-    match manifest {
-        OciManifest::Image(img) => Ok(Some(img)),
-        _ => Ok(None),
+    #[test]
+    fn empty_discovery_is_reported() {
+        let pretty = render_discovered_signatures(&OutputType::Pretty, std::iter::empty())
+            .expect("render empty discovery result");
+        assert!(pretty.contains("No supported Sigstore signatures found"));
+        let yaml = render_discovered_signatures(&OutputType::Yaml, std::iter::empty())
+            .expect("render empty discovery result as YAML");
+        let report: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("valid YAML report");
+        assert_eq!(report["signatures"].as_sequence().map(Vec::len), Some(0));
     }
 }

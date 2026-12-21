@@ -85,7 +85,7 @@ async fn new_proxy(
         mode,
         shutdown_channel_rx,
         cfg.sources.clone(),
-        cfg.sigstore_trust_root.clone(),
+        cfg.sigstore_verifier.clone(),
         kube_client,
     )
     .await?;
@@ -101,7 +101,7 @@ async fn new_transparent(
     let mut callback_handler_builder =
         policy_evaluator::callback_handler::CallbackHandlerBuilder::new(shutdown_channel_rx)
             .registry_config(cfg.sources.clone())
-            .trust_root(cfg.sigstore_trust_root.clone());
+            .sigstore_verifier(cfg.sigstore_verifier.clone());
     if let Some(kc) = kube_client {
         callback_handler_builder = callback_handler_builder.kube_client(kc);
     }
