@@ -12,7 +12,7 @@ gtmpl       = "0.7.1"
 gtmpl_value = "0.5.1"
 itertools   = { workspace = true }
 jiff        = { version = "1.1.0", features = ["tzdb-bundle-always"] }
-json-patch  = "5.0.0"
+json-patch  = "6.0.0"
 lazy_static = { workspace = true }
 regex       = { workspace = true }
 semver      = { workspace = true }
