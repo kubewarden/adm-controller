@@ -57,7 +57,7 @@ url = { workspace = true }
 validator = { version = "0.21", features = ["derive"] }
 wapc = "2.1"
 wasmparser = "0.264"
-wasmtime-provider = { version = "2.28", features = ["cache"] }
+wasmtime-provider = { version = "2.29", features = ["cache"] }
 wasmtime-wasi = { workspace = true }
 webpki-roots = "1"
 
@@ -70,29 +70,31 @@ wasmtime = { workspace = true, default-features = true }
 # Workaround for https://github.com/bytecodealliance/wasmtime/issues/12217
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
 wasmtime = { workspace = true, features = [
-  'addr2line',
   'anyhow',
   'async',
   'backtrace',
   'cache',
-  'compile-time-builtins',
-  'component-model',
-  'component-model-async',
-  'coredump',
-  'cranelift',
-  'debug',
-  'debug-builtins',
-  'demangle',
   'gc',
+  'gc-copying',
   'gc-drc',
   'gc-null',
-  'parallel-compilation',
-  'pooling-allocator',
-  'profiling',
-  'runtime',
-  'std',
-  'threads',
   'wat',
+  'profiling',
+  'parallel-compilation',
+  'cranelift',
+  'pooling-allocator',
+  'demangle',
+  'addr2line',
+  'coredump',
+  'debug-builtins',
+  'runtime',
+  'component-model',
+  'component-model-async',
+  'threads',
+  'std',
+  'debug',
+  'compile-time-builtins',
+  'wit-parser',
 ] }
 
 
