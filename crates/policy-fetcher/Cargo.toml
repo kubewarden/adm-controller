@@ -45,7 +45,7 @@ thiserror = { workspace = true }
 tokio = { version = "1", default-features = false }
 tracing = { workspace = true }
 url = { workspace = true }
-walkdir = "2.5"
+walkdir = "3.0"
 x509-parser = "0.18"
 
 [dev-dependencies]
