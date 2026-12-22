@@ -119,8 +119,8 @@ func NewScanner(config Config) (*Scanner, error) {
 
 	if config.TLS.Insecure {
 		logger.Warn("connecting to PolicyServers endpoints without validating TLS connection")
+		tlsConfig.InsecureSkipVerify = true //nolint:gosec // G402: Users must explicitly opt in with --insecure-ssl.
 	}
-	tlsConfig.InsecureSkipVerify = config.TLS.Insecure
 
 	httpClient := *http.DefaultClient
 	httpClient.Timeout = httpClientTimeout
