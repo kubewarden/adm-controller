@@ -119,17 +119,17 @@ func NewScanner(config Config) (*Scanner, error) {
 
 	if config.TLS.Insecure {
 		logger.Warn("connecting to PolicyServers endpoints without validating TLS connection")
+		tlsConfig.InsecureSkipVerify = true //nolint:gosec // G402: Users must explicitly opt in with --insecure-ssl.
 	}
-	tlsConfig.InsecureSkipVerify = config.TLS.Insecure
 
 	httpClient := *http.DefaultClient
 	httpClient.Timeout = httpClientTimeout
-	httpClient.Transport = http.DefaultTransport
-	transport, ok := httpClient.Transport.(*http.Transport)
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return nil, errors.New("failed to build httpClient: failed http.Transport type assertion")
 	}
 
+	transport := defaultTransport.Clone()
 	transport.TLSClientConfig = tlsConfig
 
 	// By default, the http client reuses connections. This causes
@@ -139,6 +139,7 @@ func NewScanner(config Config) (*Scanner, error) {
 	// To avoid this, we disable keep-alives, which ensures a
 	// new connection is created for each evaluation request.
 	transport.DisableKeepAlives = true
+	httpClient.Transport = transport
 
 	return &Scanner{
 		policiesClient:           config.PoliciesClient,

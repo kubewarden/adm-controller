@@ -203,7 +203,7 @@ $(LOCALBIN):
 
 ## Tool Versions
 # renovate: datasource=github-releases depName=golangci/golangci-lint
-GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT_VERSION := v2.16.0
 # renovate: datasource=github-releases depName=zizmorcore/zizmor extractVersion=^v(?<version>.*)$
 ZIZMOR_VERSION := 1.33.1
 # renovate: datasource=github-releases depName=crate-ci/typos extractVersion=^v(?<version>.*)$
