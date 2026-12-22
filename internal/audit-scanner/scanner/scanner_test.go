@@ -64,6 +64,34 @@ func newTestConfig(policiesClient *policies.Client, k8sClient *k8s.Client, repor
 	}
 }
 
+func TestNewScannerKeepsTransportSettingsLocal(t *testing.T) {
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+	require.True(t, ok)
+	defaultKeepAlivesDisabled := defaultTransport.DisableKeepAlives
+
+	config := newTestConfig(nil, nil, nil)
+	config.TLS.Insecure = true
+	insecureScanner, err := NewScanner(config)
+	require.NoError(t, err)
+
+	config.TLS.Insecure = false
+	secureScanner, err := NewScanner(config)
+	require.NoError(t, err)
+
+	insecureTransport, ok := insecureScanner.httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	secureTransport, ok := secureScanner.httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+
+	assert.NotSame(t, defaultTransport, insecureTransport)
+	assert.NotSame(t, defaultTransport, secureTransport)
+	assert.NotSame(t, insecureTransport, secureTransport)
+	assert.True(t, insecureTransport.TLSClientConfig.InsecureSkipVerify)
+	assert.False(t, secureTransport.TLSClientConfig.InsecureSkipVerify)
+	assert.True(t, secureTransport.DisableKeepAlives)
+	assert.Equal(t, defaultKeepAlivesDisabled, defaultTransport.DisableKeepAlives)
+}
+
 func newMockPolicyServer() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusOK)
