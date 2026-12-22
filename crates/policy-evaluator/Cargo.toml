@@ -17,7 +17,7 @@ base64 = { workspace = true }
 burrego = { path = "../burrego" }
 bytes = "1"
 dns-lookup = "4.0"
-email_address = { version = "0.2", features = ["serde"] }
+email_address = { version = "0.3", features = ["serde"] }
 ferricel-core = { workspace = true }
 ferricel-types = { workspace = true }
 futures = { workspace = true }
@@ -108,7 +108,7 @@ serial_test = "4.0"
 tempfile = { workspace = true }
 test-context = "0.5"
 test-log = "0.2"
-testcontainers = { version = "0.28", default-features = false, features = [
+testcontainers = { version = "0.29", default-features = false, features = [
   "aws-lc-rs",
 ] }
 tokio = { workspace = true, features = ["io-util", "macros"] }

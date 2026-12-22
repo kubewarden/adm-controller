@@ -52,7 +52,7 @@ sha2 = { workspace = true }
 sigstore_protobuf_specs = "0.5"
 thiserror = { workspace = true }
 tikv-jemalloc-ctl = "0.7"
-tikv-jemallocator = { version = "0.7", features = [
+tikv-jemallocator = { version = "0.8", features = [
   "profiling",
   "unprefixed_malloc_on_supported_platforms",
 ] }
@@ -79,7 +79,7 @@ rcgen          = { version = "0.14", features = ["crypto"] }
 rstest         = { workspace = true }
 serial_test    = "4"
 tempfile       = { workspace = true }
-testcontainers = { version = "0.28", features = ["watchdog"] }
+testcontainers = { version = "0.29", features = ["watchdog"] }
 tower          = { version = "0.5", features = ["util"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
