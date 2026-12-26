@@ -21,7 +21,7 @@ docker_credential = "1.4"
 futures = { workspace = true }
 hex = { workspace = true }
 lazy_static = { workspace = true }
-oci-client = { version = "0.19", default-features = false, features = [
+oci-client = { version = "0.20", default-features = false, features = [
   "rustls-tls",
 ] }
 olpc-cjson = "0.1"
