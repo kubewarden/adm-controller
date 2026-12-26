@@ -46,11 +46,11 @@ NC='\033[0m'
 
 # ── Versions ──────────────────────────────────────────────────────────────────
 # renovate: datasource=github-release-attachments depName=sigstore/scaffolding
-SCAFFOLDING_VERSION=v0.7.42
-# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.42
-SETUP_KIND_SHA256=f59871b1704a97f8319552954b4bc721e68f7f7475f734cf2fc1a9f0ba89236e
-# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.42
-SETUP_SCAFFOLDING_SHA256=c1f7ecc8d45e946a78a0ce45079bacb27db9c9f3bcd0618476eed255fbd5d874
+SCAFFOLDING_VERSION=v0.7.45
+# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.45
+SETUP_KIND_SHA256=195241a9e40705d7826dd55d39a164c3d051e4f2366f6e97f140e29b45cdc453
+# renovate: datasource=github-release-attachments depName=sigstore/scaffolding digestVersion=v0.7.45
+SETUP_SCAFFOLDING_SHA256=0fd45055c8eacdcbca9e9c0701e1f665ac30380b6ddc8f1ce465fb94fd52ecb6
 
 # ── Image references ──────────────────────────────────────────────────────────
 SOURCE_POLICY_IMAGE=ghcr.io/kubewarden/tests/pod-privileged:v0.2.5

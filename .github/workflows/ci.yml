@@ -335,9 +335,9 @@ jobs:
         uses: kubewarden/github-actions/opa-installer@d12b2b18e1f9dbfe15c79c9ecb7149cf956704a7 # v8.1.0
         with:
           # renovate: datasource=github-release-attachments depName=open-policy-agent/opa
-          opa-version: v1.23.2
-          # renovate: datasource=github-release-attachments depName=open-policy-agent/opa digestVersion=v1.23.2
-          checksum: 287fd4055e516c612d6beaf04d29413cdea2c3bcbac57d8e0b385f83ec025c5b
+          opa-version: v1.23.3
+          # renovate: datasource=github-release-attachments depName=open-policy-agent/opa digestVersion=v1.23.3
+          checksum: eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c
       - name: Install bats
         run: sudo apt-get install -y bats
       - name: Run e2e tests
