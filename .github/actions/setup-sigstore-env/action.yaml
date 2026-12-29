@@ -7,7 +7,7 @@ runs:
   using: "composite"
   steps:
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-    - uses: sigstore/scaffolding/actions/setup@56c04bba6ea9340461c9e9106a6b9b7ce5cda324 # v0.7.42
+    - uses: sigstore/scaffolding/actions/setup@0908404cc0fe5a89d406a27069ad01142e67f261 # v0.7.45
       with:
         # Pin the release installed by the action. Without this it defaults to
         # "latest-release" (currently v0.7.37), which dropped release-rekor.yaml
