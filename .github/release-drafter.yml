@@ -1,4 +1,13 @@
 categories:
+  - type: "pre-exclude"
+    when:
+      labels:
+        - duplicate
+        - invalid
+        - later
+        - wontfix
+        - kind/question
+        - release/skip-changelog
   - title: |-
       ⚠️  Breaking changes
 
@@ -25,15 +34,7 @@ categories:
   - title: "📦 Other Changes"
     semver-increment: "patch"
 
-exclude-labels:
-  - duplicate
-  - invalid
-  - later
-  - wontfix
-  - kind/question
-  - release/skip-changelog
-
-change-template: "- $TITLE (#$NUMBER)"
+change-template: "- $CHANGE_TITLE ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add ` to disable code blocks.
 name-template: "v$RESOLVED_VERSION"
 template: |
