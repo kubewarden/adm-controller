@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	policiesv1 "github.com/kubewarden/adm-controller/api/policies/v1"
 	"github.com/kubewarden/adm-controller/internal/constants"
 )
 
@@ -243,8 +244,11 @@ func (r *DefaultsApplierReconciler) stripHelmBookkeeping(ctx context.Context, de
 }
 
 // isSupportedGVK returns true if the GroupVersionKind is a known Kubewarden resource type.
+// Only the v1 version is supported. cleanupStale lists the managed resources at v1 and compares their
+// GroupVersionKind with the desired set, so it would delete a resource of another version right after
+// applyResource creates it.
 func isSupportedGVK(gvk schema.GroupVersionKind) bool {
-	if gvk.Group != constants.KubewardenPoliciesGroup {
+	if gvk.GroupVersion() != policiesv1.GroupVersion {
 		return false
 	}
 	switch gvk.Kind {
